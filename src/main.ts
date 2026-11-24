@@ -1,16 +1,28 @@
 import { GameEngine } from './core/GameEngine';
 import { APP_CONFIG } from './config/appConfig';
 import { KeyboardInputAdapter } from './input/KeyboardInputAdapter';
+import { TouchInputAdapter } from './input/TouchInputAdapter';
 
 /**
- * Phase 6 boot: JSON map + prefab content + the player vehicle from
- * `VehicleFactory` (primitive stand-in until the GLB ships), with physics,
- * collision and the parking objective running on the fixed 1/60 s step.
+ * Phase 6 boot: JSON map + prefab content + the player vehicle (real GLB when
+ * the manifest is not a placeholder), with physics, collision and the parking
+ * objective running on the fixed 1/60 s step.
  *
- * Keyboard input is wired for desktop/debug; touch controls land with the UI
- * phase (the adapter already exists and only needs `engine.inputManager`).
+ * Input: touch controls on touch devices (mobile-first), keyboard on desktop.
+ * Both adapters are merged by `InputManager`, so a hybrid device can use either.
  */
 const DEFAULT_LEVEL_ID = 'level_001';
+
+/** True for phones/tablets (and touch laptops), false for pure desktop. */
+function isTouchCapable(): boolean {
+  if (typeof window === 'undefined') return false;
+  const coarsePointer =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(pointer: coarse)').matches === true;
+  const touchPoints = typeof navigator !== 'undefined' ? navigator.maxTouchPoints : 0;
+  const hasTouchEvent = 'ontouchstart' in window;
+  return coarsePointer || touchPoints > 0 || hasTouchEvent;
+}
 
 function boot(): void {
   const container = document.getElementById('game-container');
@@ -30,8 +42,20 @@ function boot(): void {
     autoStart: true,
   });
 
+  // --- input: touch first (mobile), keyboard for desktop/debug --------------
   const keyboard = new KeyboardInputAdapter();
   engine.inputManager.addAdapter(keyboard);
+
+  const touch = isTouchCapable()
+    ? new TouchInputAdapter({
+        // Overlay is positioned inside the fixed full-screen shell so it
+        // respects safe-area insets on notched phones.
+        container: document.getElementById('app') ?? container,
+      })
+    : null;
+  if (touch) engine.inputManager.addAdapter(touch);
+
+  console.info('[boot] input ready', { touch: touch !== null, keyboard: true });
 
   engine.events.on('level:loaded', ({ levelId }) => {
     console.info(`[boot] level "${levelId}" loaded`, { colliders: engine.colliders.length });
@@ -55,6 +79,7 @@ function boot(): void {
   window.addEventListener(
     'pagehide',
     () => {
+      touch?.dispose();
       keyboard.dispose();
       engine.dispose();
     },

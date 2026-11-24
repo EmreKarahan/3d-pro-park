@@ -39,8 +39,8 @@ import { testCollision, vehicleAABB } from '../gameplay/CollisionSystem';
 import { ParkingObjective } from '../gameplay/ParkingObjective';
 import { ScoringSystem, type LevelCompletedPayload } from '../gameplay/ScoringSystem';
 
-/** Default player vehicle id (content/cars/<id>.json). */
-export const DEFAULT_VEHICLE_ID = 'compact_green_sedan';
+/** Default player vehicle id (content/cars/<id>.json). Hero = SPORT_CAR_01. */
+export const DEFAULT_VEHICLE_ID = 'sport_red';
 
 /** Typed engine events (subscribed via `engine.events.on(...)`). */
 export type EngineEvents = {
@@ -71,7 +71,7 @@ export interface GameEngineOptions {
   prefabRepository?: PrefabRepository;
   /** Vehicle definitions. Defaults to bundled JSON vehicles. */
   vehicleRepository?: VehicleRepository;
-  /** Player vehicle id. Defaults to `compact_green_sedan`. */
+  /** Player vehicle id. Defaults to `sport_red` (hero car, SPORT_CAR_01). */
   vehicleId?: string;
   /** Vehicle model builder. Defaults to a new `VehicleFactory`. */
   vehicleFactory?: VehicleFactory;
