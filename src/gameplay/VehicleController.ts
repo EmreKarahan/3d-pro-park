@@ -152,21 +152,12 @@ export class VehicleController {
     const reverseMax = handling.maxSpeed * REVERSE_RATIO;
     let speed = clamp(previousSpeed + accel * dt, -reverseMax, handling.maxSpeed);
 
+    // A gear only drives one way: D never rolls backwards (braking stops at 0),
+    // R never rolls forwards. This also prevents pedals from flipping direction.
+    speed = input.reverse ? Math.min(0, speed) : Math.max(0, speed);
+
     // Friction must not flip the sign when coasting to a stop.
     if (throttle === 0 && brake === 0 && sign(previousSpeed) !== 0 && sign(speed) !== sign(previousSpeed)) {
-      speed = 0;
-    }
-
-    // Braking stops the car; it never pushes it into the opposite direction.
-    if (
-      brake > 0 &&
-      previousSpeed > 0 &&
-      speed < 0 &&
-      (!input.reverse || throttle === 0)
-    ) {
-      speed = 0;
-    }
-    if (brake > 0 && previousSpeed < 0 && speed > 0) {
       speed = 0;
     }
 

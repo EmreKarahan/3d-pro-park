@@ -162,7 +162,9 @@ describe('ParkingObjective', () => {
 
   it('computes the shortest angular difference across the ±PI seam', () => {
     expect(angleDifference(0.1, -0.1)).toBeCloseTo(0.2, 6);
-    expect(angleDifference(Math.PI - 0.1, -Math.PI + 0.1)).toBeCloseTo(0.2, 6);
+    // 3.0416 vs -3.0416 is +6.0832 raw ⇒ wrapped to -0.2 (short way round).
+    expect(Math.abs(angleDifference(Math.PI - 0.1, -Math.PI + 0.1))).toBeCloseTo(0.2, 6);
+    expect(angleDifference(Math.PI - 0.1, -Math.PI + 0.1)).toBeCloseTo(-0.2, 6);
     expect(Math.abs(angleDifference(Math.PI, 0))).toBeCloseTo(Math.PI, 6);
   });
 });
