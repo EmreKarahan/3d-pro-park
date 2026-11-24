@@ -15,8 +15,8 @@ describe('JsonVehicleRepository', () => {
     expect(def?.schemaVersion).toBe(1);
     expect(def?.id).toBe('compact_green_sedan');
     expect(def?.name).toBe('Yeşil Kompakt Sedan');
-    expect(def?.model).toBe('car_hero');
-    expect(def?.placeholder).toBe(true);
+    expect(def?.model).toBe('car_compact');
+    expect(def?.placeholder).toBe(false);
 
     expect(def?.collider.type).toBe('box');
     expect(def?.collider.size).toHaveLength(3);

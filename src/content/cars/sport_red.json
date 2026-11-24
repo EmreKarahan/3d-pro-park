@@ -19,7 +19,7 @@
     "turnRadius": 5.6
   },
   "skinTargets": {
-    "body": ["body", "car_body"],
+    "body": ["body", "Body", "car_body"],
     "wheels": ["wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"]
   },
   "camera": {
@@ -28,5 +28,5 @@
     "lookAhead": 3.6,
     "fov": 62
   },
-  "placeholder": true
+  "placeholder": false
 }

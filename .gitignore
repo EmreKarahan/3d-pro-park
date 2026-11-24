@@ -32,3 +32,6 @@ ios/
 
 # Test / coverage
 coverage/
+
+# Unprocessed / working asset drops (never committed)
+assetsofgame/

@@ -7,6 +7,8 @@
  * - Dropping the real file into `public/` and flipping the flag to `false` is
  *   the ONLY change required. No code edits, no path edits (path is stable).
  * - Paths are relative to the Vite `base` (`./`), i.e. `public/` root at runtime.
+ *
+ * Only files that actually exist under `public/assets` are referenced here.
  */
 
 export type AssetFormat = 'glb' | 'gltf' | 'ogg' | 'mp3' | 'jpg' | 'png' | 'webp';
@@ -56,22 +58,31 @@ export interface TextureAssetEntry {
   placeholder: boolean;
 }
 
+export interface AudioAssetEntry {
+  path: string;
+  format: AssetFormat;
+  /** `true` = no real file yet; the game runs silently (no crash). */
+  placeholder: boolean;
+  loop: boolean;
+}
+
 export interface AssetManifest {
   schemaVersion: 1;
   cars: Record<string, VehicleAssetEntry>;
   props: Record<string, PropAssetEntry>;
   ground: Record<string, TextureAssetEntry>;
-  audio: Record<string, { path: string; format: AssetFormat; placeholder: boolean; loop: boolean }>;
+  audio: Record<string, AudioAssetEntry>;
 }
 
 export const ASSET_MANIFEST: AssetManifest = Object.freeze<AssetManifest>({
   schemaVersion: 1,
   cars: {
+    /** Hero car: red sports car (manifest key referenced by `sport_red.json`). */
     car_hero: {
-      path: 'assets/models/cars/car_hero.glb',
+      path: '/assets/models/cars/SPORT_CAR_01.glb',
       format: 'glb',
       scale: 1,
-      placeholder: true,
+      placeholder: false,
       collider: {
         type: 'box',
         centerOffset: [0, 0.75, 0],
@@ -82,17 +93,41 @@ export const ASSET_MANIFEST: AssetManifest = Object.freeze<AssetManifest>({
         wheels: ['wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr'],
       },
       audio: {
+        // Audio is not shipped yet: both ids stay placeholder = true.
+        engine: 'snd_engine_hero',
+        horn: 'snd_horn',
+      },
+    },
+
+    /** Second car: compact (manifest key referenced by `compact_green_sedan.json`). */
+    car_compact: {
+      path: '/assets/models/cars/FREE_CAR_01.glb',
+      format: 'glb',
+      scale: 1,
+      placeholder: false,
+      collider: {
+        type: 'box',
+        centerOffset: [0, 0.75, 0],
+        size: [1.85, 1.5, 4.3],
+      },
+      skinTargets: {
+        body: ['body', 'Body', 'car_body'],
+        wheels: ['wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr'],
+      },
+      audio: {
+        // Audio is not shipped yet: both ids stay placeholder = true.
         engine: 'snd_engine_hero',
         horn: 'snd_horn',
       },
     },
   },
   props: {
+    /** Parked SUV prop used by `parked_sedan` prefabs in map data. */
     prop_parked_sedan: {
-      path: 'assets/models/props/parked_sedan.glb',
+      path: '/assets/models/props/SUV_CAR_01.glb',
       format: 'glb',
       scale: 1,
-      placeholder: true,
+      placeholder: false,
       collider: {
         type: 'box',
         centerOffset: [0, 0.7, 0],
@@ -101,6 +136,7 @@ export const ASSET_MANIFEST: AssetManifest = Object.freeze<AssetManifest>({
     },
   },
   ground: {
+    // No ground texture shipped yet: solid color + grid is the expected fallback.
     tex_ground_asphalt: {
       path: 'assets/textures/ground/asphalt_512.jpg',
       format: 'jpg',
@@ -109,12 +145,14 @@ export const ASSET_MANIFEST: AssetManifest = Object.freeze<AssetManifest>({
     },
   },
   audio: {
+    // audio pending — no sound files in the repo yet; the game stays silent.
     snd_engine_hero: {
       path: 'assets/audio/snd_engine_hero.ogg',
       format: 'ogg',
       placeholder: true,
       loop: true,
     },
+    // audio pending — no sound files in the repo yet; the game stays silent.
     snd_horn: {
       path: 'assets/audio/snd_horn.ogg',
       format: 'ogg',
@@ -140,8 +178,6 @@ export function getGroundAsset(textureId: string): TextureAssetEntry | null {
 }
 
 /** Resolves an audio entry by id, or `null` when the id is unknown. */
-export function getAudioAsset(
-  audioId: string,
-): { path: string; format: AssetFormat; placeholder: boolean; loop: boolean } | null {
+export function getAudioAsset(audioId: string): AudioAssetEntry | null {
   return ASSET_MANIFEST.audio[audioId] ?? null;
 }
