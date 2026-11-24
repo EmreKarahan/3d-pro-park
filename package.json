@@ -1,0 +1,21 @@
+{
+  "name": "3d-pro-park",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "3D Pro Park - offline, mobile-first 3D parking game (Three.js + Capacitor)",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -p tsconfig.json && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.187.0",
+    "typescript": "5.9.3",
+    "vite": "7.3.8"
+  }
+}
