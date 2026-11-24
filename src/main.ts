@@ -1,24 +1,43 @@
+import { GameEngine } from './core/GameEngine';
 import { APP_CONFIG } from './config/appConfig';
-import { FEATURE_FLAGS } from './config/featureFlags';
 
 /**
- * Phase 0 bootstrap only: no engine, no storage, no Three.js.
- * Later phases replace this entry point with the real app boot sequence.
+ * Phase 4 boot: create the engine inside `#game-container`, load the
+ * placeholder level and start the fixed-step loop. Phase 5 swaps the level
+ * loader for MapBuilder output; the boot sequence stays the same.
  */
 function boot(): void {
+  const container = document.getElementById('game-container');
   const statusEl = document.getElementById('boot-status');
-  if (!statusEl) {
-    console.warn('[boot] #boot-status element is missing');
-  } else {
-    statusEl.textContent = 'boot OK';
+
+  if (!container) {
+    console.error('[boot] #game-container is missing');
+    if (statusEl) statusEl.textContent = 'Hata: sahne kapsayıcısı bulunamadı';
+    return;
   }
 
-  console.log('[boot] 3D Pro Park boot OK', {
-    WORLD_SPEED_SCALE: APP_CONFIG.WORLD_SPEED_SCALE,
-    MIN_TARGET_FPS: APP_CONFIG.MIN_TARGET_FPS,
-    MAX_PIXEL_RATIO: APP_CONFIG.MAX_PIXEL_RATIO,
-    FEATURE_FLAGS,
+  const engine = new GameEngine({
+    container,
+    maxPixelRatio: APP_CONFIG.MAX_PIXEL_RATIO,
+    antialias: false,
+    shadows: false,
+    autoStart: true,
   });
+
+  engine.events.on('level:load-failed', ({ levelId, message }) => {
+    console.error(`[boot] level "${levelId}" failed: ${message}`);
+    if (statusEl) statusEl.textContent = 'Sahne yüklenemedi';
+  });
+
+  void engine.loadLevel('placeholder-01');
+
+  // Release the GL context when the page is discarded (iOS/Android webview).
+  window.addEventListener('pagehide', () => engine.dispose(), { once: true });
+
+  if (statusEl) statusEl.textContent = '';
+
+  // Debug handle for the browser console during development.
+  (globalThis as { __parkEngine?: GameEngine }).__parkEngine = engine;
 }
 
 boot();
