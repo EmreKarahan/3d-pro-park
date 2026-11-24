@@ -1,11 +1,22 @@
 import type * as THREE from 'three';
+import type { Collider } from '../content/maps/types';
 
 /**
  * Contract between the engine and any level source.
  *
- * Phase 4 ships `PlaceholderLevel`; Phase 5 supplies a `MapBuilder`-backed
- * loader with the exact same shape, so `GameEngine` never changes.
+ * Phase 4's `PlaceholderLevel` and Phase 5's JSON-map loader both implement
+ * this, so `GameEngine` never needs to know where content came from.
  */
+
+/** Per-map lighting/ground/fog produced by `EnvironmentFactory`. */
+export interface LevelEnvironment {
+  /** Group holding lights, ground and grid; attached via SceneManager. */
+  readonly root: THREE.Object3D;
+  /** `0xrrggbb` scene background. */
+  readonly background: number;
+  readonly fog: { readonly color: number; readonly near: number; readonly far: number } | null;
+}
+
 export interface LevelContent {
   /** Id passed to the loader (used for logging/persistence keys). */
   readonly levelId: string;
@@ -13,6 +24,10 @@ export interface LevelContent {
   readonly root: THREE.Object3D;
   /** Object the follow camera should track (usually the vehicle). */
   readonly cameraTarget?: THREE.Object3D;
+  /** Solid colliders for the collision system (world space). */
+  readonly colliders?: readonly Collider[];
+  /** Per-map environment; when absent the scene default is rebuilt. */
+  readonly environment?: LevelEnvironment;
   /** Optional deterministic update, called from the fixed timestep. */
   update?(fixedDelta: number): void;
   /** Releases geometries/materials/listeners; returns release labels. */

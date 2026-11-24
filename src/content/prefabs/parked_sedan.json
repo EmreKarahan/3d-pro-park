@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "parked_sedan",
+  "type": "vehicle",
+  "label": "Park Halinde Sedan",
+  "primitive": "box",
+  "size": [1.9, 1.4, 4.3],
+  "color": "#8c93a1",
+  "collider": { "shape": "box", "size": [1.9, 1.4, 4.3] },
+  "placeholder": true
+}

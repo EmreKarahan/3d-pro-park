@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { EventBus } from './EventBus';
 import { GameLoop } from './GameLoop';
 import { DisposableBag } from './Disposable';
-import type { LevelContent, LevelLoader } from './LevelContent';
+import type { LevelContent, LevelEnvironment, LevelLoader } from './LevelContent';
 import { APP_CONFIG } from '../config/appConfig';
 import {
   createRendererHost,
@@ -10,12 +10,18 @@ import {
   type RendererHostOptions,
   type RendererSize,
 } from '../rendering/RendererFactory';
-import { SceneManager } from '../rendering/SceneManager';
+import { DEFAULT_BACKGROUND, SceneManager } from '../rendering/SceneManager';
 import {
   VehicleCameraController,
   type VehicleCameraConfig,
 } from '../rendering/VehicleCameraController';
-import { createPlaceholderLevel } from '../rendering/PlaceholderLevel';
+import { MapBuilder } from '../rendering/MapBuilder';
+import { buildEnvironment } from '../rendering/EnvironmentFactory';
+import type { MapRepository } from '../content/maps/MapRepository';
+import { JsonMapRepository } from '../content/maps/JsonMapRepository';
+import type { PrefabRepository, Prefab } from '../content/prefabs/types';
+import { JsonPrefabRepository } from '../content/prefabs/PrefabRepository';
+import type { Collider } from '../content/maps/types';
 
 /** Typed engine events (subscribed via `engine.events.on(...)`). */
 export type EngineEvents = {
@@ -36,11 +42,15 @@ export interface GameEngineOptions {
   antialias?: boolean;
   /** Shadow maps. Default false (mobile). */
   shadows?: boolean;
-  /** Level source; replace with MapBuilder in Phase 5. */
+  /** Overrides the JSON map loader (tests/legacy placeholder). */
   levelLoader?: LevelLoader;
+  /** Map source. Defaults to bundled JSON maps. */
+  mapRepository?: MapRepository;
+  /** Prefab source. Defaults to bundled JSON prefabs. */
+  prefabRepository?: PrefabRepository;
   /** Camera tuning overrides. */
   cameraConfig?: Partial<VehicleCameraConfig>;
-  /** Scene fog. Default false. */
+  /** Distance fog for levels without their own environment. Default false. */
   fog?: boolean;
   /** Start the RAF loop in the constructor. Default false. */
   autoStart?: boolean;
@@ -50,7 +60,8 @@ export interface GameEngineOptions {
 
 /**
  * Owns the Three.js scene, renderer, camera rig, fixed-step loop and level
- * content. `loadLevel` is the single seam for Phase 5 map data.
+ * content. `loadLevel(id)` resolves JSON map + prefabs through the injected
+ * repositories and builds the level with `MapBuilder`.
  */
 export class GameEngine {
   readonly events = new EventBus<EngineEvents>();
@@ -64,16 +75,23 @@ export class GameEngine {
   private readonly loop: GameLoop;
   private readonly resizeDisposables = new DisposableBag();
   private readonly levelLoader: LevelLoader;
+  private readonly mapRepository: MapRepository;
+  private readonly prefabRepository: PrefabRepository;
+  private readonly fogEnabled: boolean;
 
   private level: LevelContent | null = null;
+  private prefabs: Map<string, Prefab> | null = null;
   private started = false;
   private disposed = false;
 
   constructor(options: GameEngineOptions) {
     this.container = options.container;
-    this.levelLoader = options.levelLoader ?? createPlaceholderLevel;
+    this.mapRepository = options.mapRepository ?? new JsonMapRepository();
+    this.prefabRepository = options.prefabRepository ?? new JsonPrefabRepository();
+    this.fogEnabled = options.fog ?? false;
+    this.levelLoader = options.levelLoader ?? ((levelId) => this.buildJsonLevel(levelId));
 
-    this.sceneManager = new SceneManager({ fog: options.fog ?? false });
+    this.sceneManager = new SceneManager({ fog: this.fogEnabled });
     this.scene = this.sceneManager.scene;
 
     this.rendererHost = (options.rendererFactory ?? createRendererHost)({
@@ -120,6 +138,11 @@ export class GameEngine {
     return this.level;
   }
 
+  /** Solid colliders of the active level (world space). */
+  get colliders(): readonly Collider[] {
+    return this.level?.colliders ?? [];
+  }
+
   /** Starts the RAF loop. */
   start(): void {
     if (this.disposed) {
@@ -144,8 +167,8 @@ export class GameEngine {
   }
 
   /**
-   * Swaps level content through the injected loader.
-   * Phase 4 default loader builds the placeholder box car.
+   * Swaps level content through the injected loader (JSON maps by default).
+   * Resolves to the built level, or `null` when loading failed.
    */
   async loadLevel(levelId: string, loader?: LevelLoader): Promise<LevelContent | null> {
     if (this.disposed) return null;
@@ -164,6 +187,7 @@ export class GameEngine {
 
       this.level = level;
       this.sceneManager.setWorld(level.root);
+      this.applyEnvironment(level.environment);
       if (level.cameraTarget) this.cameraController.setTarget(level.cameraTarget);
       this.events.emit('level:loaded', { levelId });
       return level;
@@ -195,8 +219,8 @@ export class GameEngine {
 
   /**
    * Releases every resource in a fixed, logged order:
-   * RAF -> resize listeners -> level -> scene (geometry/material) ->
-   * camera rig -> renderer/canvas -> event listeners.
+   * RAF -> resize listeners -> level -> scene (environment + geometry/material)
+   * -> camera rig -> renderer/canvas -> event listeners.
    */
   dispose(): string[] {
     if (this.disposed) return [];
@@ -229,6 +253,57 @@ export class GameEngine {
 
     for (const label of released) console.info(`[engine] disposed ${label}`);
     return released;
+  }
+
+  // --- internals -----------------------------------------------------------
+
+  /** JSON map -> MapBuilder -> LevelContent (Phase 5 default loader). */
+  private async buildJsonLevel(levelId: string): Promise<LevelContent> {
+    const [map, prefabList] = await Promise.all([
+      this.mapRepository.getMap(levelId),
+      this.getPrefabs(),
+    ]);
+
+    const builder = new MapBuilder({ prefabs: prefabList });
+    const built = builder.build(map);
+    const environment = buildEnvironment(map.environment);
+
+    const levelEnvironment: LevelEnvironment = {
+      root: environment.group,
+      background: environment.background,
+      fog: environment.fog,
+    };
+
+    return {
+      levelId: map.id,
+      root: built.group,
+      cameraTarget: built.target,
+      colliders: built.colliders,
+      environment: levelEnvironment,
+      dispose: () => built.dispose(),
+    };
+  }
+
+  private async getPrefabs(): Promise<ReadonlyMap<string, Prefab>> {
+    if (this.prefabs) return this.prefabs;
+    const list = await this.prefabRepository.listPrefabs();
+    this.prefabs = new Map(list.map((prefab) => [prefab.id, prefab]));
+    return this.prefabs;
+  }
+
+  private applyEnvironment(environment: LevelEnvironment | undefined): void {
+    if (!environment) {
+      this.sceneManager.setEnvironment(null);
+      this.scene.background = new THREE.Color(DEFAULT_BACKGROUND);
+      this.scene.fog = this.fogEnabled ? new THREE.Fog(DEFAULT_BACKGROUND, 40, 140) : null;
+      return;
+    }
+
+    this.sceneManager.setEnvironment(environment.root);
+    this.scene.background = new THREE.Color(environment.background);
+    this.scene.fog = environment.fog
+      ? new THREE.Fog(environment.fog.color, environment.fog.near, environment.fog.far)
+      : null;
   }
 
   private disposeLevel(): string[] {

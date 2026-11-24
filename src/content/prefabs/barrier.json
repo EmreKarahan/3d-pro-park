@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "barrier",
+  "type": "obstacle",
+  "label": "Bariyer",
+  "primitive": "box",
+  "size": [4, 1, 0.5],
+  "color": "#ff8a3d",
+  "collider": { "shape": "box", "size": [4, 1, 0.5] },
+  "placeholder": true
+}

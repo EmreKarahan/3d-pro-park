@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "pillar",
+  "type": "obstacle",
+  "label": "Beton Kolon",
+  "primitive": "cylinder",
+  "size": [1, 3.2, 1],
+  "color": "#9aa4b2",
+  "collider": { "shape": "cylinder", "size": [1, 3.2, 1] },
+  "placeholder": true
+}

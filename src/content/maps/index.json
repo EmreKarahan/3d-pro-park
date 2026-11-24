@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "levels": [
+    { "id": "level_001", "file": "level_001.json", "name": "Park Alıştırma", "order": 1 },
+    { "id": "mall_lot_01", "file": "mall_lot_01.json", "name": "AVM Otoparkı", "order": 2 }
+  ]
+}

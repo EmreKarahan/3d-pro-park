@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "parking_line",
+  "type": "marker",
+  "label": "Park Çizgisi",
+  "primitive": "plane",
+  "size": [0.15, 0.02, 5.6],
+  "color": "#f2f4f7",
+  "placeholder": true
+}
