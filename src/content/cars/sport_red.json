@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "id": "sport_red",
+  "name": "Kırmızı Spor",
+  "model": "car_hero",
+  "collider": {
+    "type": "box",
+    "centerOffset": [0, 0.75, 0],
+    "size": [1.85, 1.5, 4.3]
+  },
+  "handling": {
+    "maxSpeed": 145,
+    "accel": 46,
+    "brake": 78,
+    "steerRate": 1.35,
+    "steerResponse": 8.5,
+    "drag": 0.3,
+    "rollFriction": 7,
+    "turnRadius": 5.6
+  },
+  "skinTargets": {
+    "body": ["body", "car_body"],
+    "wheels": ["wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"]
+  },
+  "camera": {
+    "distance": 7.8,
+    "height": 3,
+    "lookAhead": 3.6,
+    "fov": 62
+  },
+  "placeholder": true
+}

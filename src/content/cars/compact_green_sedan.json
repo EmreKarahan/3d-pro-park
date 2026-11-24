@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "id": "compact_green_sedan",
+  "name": "Yeşil Kompakt Sedan",
+  "model": "car_hero",
+  "collider": {
+    "type": "box",
+    "centerOffset": [0, 0.75, 0],
+    "size": [1.85, 1.5, 4.3]
+  },
+  "handling": {
+    "maxSpeed": 95,
+    "accel": 22,
+    "brake": 55,
+    "steerRate": 1.05,
+    "steerResponse": 5.5,
+    "drag": 0.35,
+    "rollFriction": 9,
+    "turnRadius": 6.4
+  },
+  "skinTargets": {
+    "body": ["body", "car_body"],
+    "wheels": ["wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"]
+  },
+  "camera": {
+    "distance": 7.2,
+    "height": 3.2,
+    "lookAhead": 3,
+    "fov": 60
+  },
+  "placeholder": true
+}

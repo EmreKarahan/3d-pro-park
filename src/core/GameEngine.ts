@@ -2,7 +2,12 @@ import * as THREE from 'three';
 import { EventBus } from './EventBus';
 import { GameLoop } from './GameLoop';
 import { DisposableBag } from './Disposable';
-import type { LevelContent, LevelEnvironment, LevelLoader } from './LevelContent';
+import type {
+  LevelContent,
+  LevelEnvironment,
+  LevelGameplay,
+  LevelLoader,
+} from './LevelContent';
 import { APP_CONFIG } from '../config/appConfig';
 import {
   createRendererHost,
@@ -17,11 +22,25 @@ import {
 } from '../rendering/VehicleCameraController';
 import { MapBuilder } from '../rendering/MapBuilder';
 import { buildEnvironment } from '../rendering/EnvironmentFactory';
+import { VehicleFactory, type CreatedVehicle } from '../rendering/VehicleFactory';
 import type { MapRepository } from '../content/maps/MapRepository';
 import { JsonMapRepository } from '../content/maps/JsonMapRepository';
 import type { PrefabRepository, Prefab } from '../content/prefabs/types';
 import { JsonPrefabRepository } from '../content/prefabs/PrefabRepository';
-import type { Collider } from '../content/maps/types';
+import type { VehicleRepository } from '../content/cars/VehicleRepository';
+import { JsonVehicleRepository } from '../content/cars/JsonVehicleRepository';
+import type { VehicleDef } from '../content/cars/types';
+import { getCarAsset } from '../content/manifest/assets';
+import type { Collider, GameMap } from '../content/maps/types';
+import { InputManager } from '../input/InputManager';
+import type { GameInputState } from '../input/types';
+import { VehicleController } from '../gameplay/VehicleController';
+import { testCollision, vehicleAABB } from '../gameplay/CollisionSystem';
+import { ParkingObjective } from '../gameplay/ParkingObjective';
+import { ScoringSystem, type LevelCompletedPayload } from '../gameplay/ScoringSystem';
+
+/** Default player vehicle id (content/cars/<id>.json). */
+export const DEFAULT_VEHICLE_ID = 'compact_green_sedan';
 
 /** Typed engine events (subscribed via `engine.events.on(...)`). */
 export type EngineEvents = {
@@ -31,6 +50,8 @@ export type EngineEvents = {
   'engine:disposed': { released: string[] };
   'level:loaded': { levelId: string };
   'level:load-failed': { levelId: string; message: string };
+  'level:completed': LevelCompletedPayload;
+  'vehicle:collision': { colliderId: string; tag: string; penetration: number };
 };
 
 export interface GameEngineOptions {
@@ -48,7 +69,15 @@ export interface GameEngineOptions {
   mapRepository?: MapRepository;
   /** Prefab source. Defaults to bundled JSON prefabs. */
   prefabRepository?: PrefabRepository;
-  /** Camera tuning overrides. */
+  /** Vehicle definitions. Defaults to bundled JSON vehicles. */
+  vehicleRepository?: VehicleRepository;
+  /** Player vehicle id. Defaults to `compact_green_sedan`. */
+  vehicleId?: string;
+  /** Vehicle model builder. Defaults to a new `VehicleFactory`. */
+  vehicleFactory?: VehicleFactory;
+  /** Input source. Defaults to an `InputManager` with no adapters. */
+  inputManager?: InputManager;
+  /** Camera tuning overrides (merged over the vehicle's own camera block). */
   cameraConfig?: Partial<VehicleCameraConfig>;
   /** Distance fog for levels without their own environment. Default false. */
   fog?: boolean;
@@ -58,10 +87,20 @@ export interface GameEngineOptions {
   rendererFactory?: (options: RendererHostOptions) => RendererHost;
 }
 
+/** Gameplay bundle attached to a loaded level. */
+interface GameplaySession {
+  controller: VehicleController;
+  vehicle: CreatedVehicle;
+  objective: ParkingObjective;
+  scoring: ScoringSystem;
+  colliders: readonly Collider[];
+  collisionCooldown: number;
+}
+
 /**
  * Owns the Three.js scene, renderer, camera rig, fixed-step loop and level
- * content. `loadLevel(id)` resolves JSON map + prefabs through the injected
- * repositories and builds the level with `MapBuilder`.
+ * content. `loadLevel(id)` resolves JSON map + prefabs + the player vehicle and
+ * wires physics, collisions and the parking objective.
  */
 export class GameEngine {
   readonly events = new EventBus<EngineEvents>();
@@ -77,17 +116,29 @@ export class GameEngine {
   private readonly levelLoader: LevelLoader;
   private readonly mapRepository: MapRepository;
   private readonly prefabRepository: PrefabRepository;
+  private readonly vehicleRepository: VehicleRepository;
+  private readonly vehicleFactory: VehicleFactory;
+  private readonly input: InputManager;
+  private readonly cameraOverrides: Partial<VehicleCameraConfig> | undefined;
+  private readonly vehicleId: string;
   private readonly fogEnabled: boolean;
 
   private level: LevelContent | null = null;
   private prefabs: Map<string, Prefab> | null = null;
+  private gameplay: GameplaySession | null = null;
   private started = false;
   private disposed = false;
+  private simSeconds = 0;
 
   constructor(options: GameEngineOptions) {
     this.container = options.container;
     this.mapRepository = options.mapRepository ?? new JsonMapRepository();
     this.prefabRepository = options.prefabRepository ?? new JsonPrefabRepository();
+    this.vehicleRepository = options.vehicleRepository ?? new JsonVehicleRepository();
+    this.vehicleFactory = options.vehicleFactory ?? new VehicleFactory();
+    this.input = options.inputManager ?? new InputManager();
+    this.cameraOverrides = options.cameraConfig;
+    this.vehicleId = options.vehicleId ?? DEFAULT_VEHICLE_ID;
     this.fogEnabled = options.fog ?? false;
     this.levelLoader = options.levelLoader ?? ((levelId) => this.buildJsonLevel(levelId));
 
@@ -143,6 +194,26 @@ export class GameEngine {
     return this.level?.colliders ?? [];
   }
 
+  /** Live vehicle state (null before a level is loaded). */
+  get vehicleState(): VehicleController['state'] | null {
+    return this.gameplay?.controller.state ?? null;
+  }
+
+  /** Live parking progress (null before a level is loaded). */
+  get parkingState(): ParkingObjective['state'] | null {
+    return this.gameplay?.objective.state ?? null;
+  }
+
+  /** Collisions recorded this run. */
+  get collisionCount(): number {
+    return this.gameplay?.scoring.collisionCount ?? 0;
+  }
+
+  /** The engine's input manager (register adapters here). */
+  get inputManager(): InputManager {
+    return this.input;
+  }
+
   /** Starts the RAF loop. */
   start(): void {
     if (this.disposed) {
@@ -186,6 +257,7 @@ export class GameEngine {
       }
 
       this.level = level;
+      this.simSeconds = 0;
       this.sceneManager.setWorld(level.root);
       this.applyEnvironment(level.environment);
       if (level.cameraTarget) this.cameraController.setTarget(level.cameraTarget);
@@ -219,8 +291,9 @@ export class GameEngine {
 
   /**
    * Releases every resource in a fixed, logged order:
-   * RAF -> resize listeners -> level -> scene (environment + geometry/material)
-   * -> camera rig -> renderer/canvas -> event listeners.
+   * RAF -> resize listeners -> level (gameplay + vehicle + map) ->
+   * scene (environment + geometry/material) -> camera rig -> renderer/canvas ->
+   * event listeners.
    */
   dispose(): string[] {
     if (this.disposed) return [];
@@ -257,30 +330,199 @@ export class GameEngine {
 
   // --- internals -----------------------------------------------------------
 
-  /** JSON map -> MapBuilder -> LevelContent (Phase 5 default loader). */
+  /**
+   * JSON map + prefabs + player vehicle -> `LevelContent` with gameplay.
+   * Phase 5's map/collider/environment contract is preserved; the only change
+   * is that the primitive player box is replaced by `VehicleFactory` output.
+   */
   private async buildJsonLevel(levelId: string): Promise<LevelContent> {
-    const [map, prefabList] = await Promise.all([
+    const [map, prefabList, vehicleDef] = await Promise.all([
       this.mapRepository.getMap(levelId),
       this.getPrefabs(),
+      this.vehicleRepository.getVehicle(this.vehicleId),
     ]);
+    const def = vehicleDef ?? (await this.fallbackVehicleDef());
 
-    const builder = new MapBuilder({ prefabs: prefabList });
+    const builder = new MapBuilder({ prefabs: prefabList, createPlayer: false });
     const built = builder.build(map);
-    const environment = buildEnvironment(map.environment);
 
+    const vehicle = await this.vehicleFactory.createVehicle(
+      def,
+      getCarAsset(def.model),
+      this.rendererHost.renderer,
+    );
+    built.group.add(vehicle.root);
+
+    const gameplay = this.createGameplay(map, built.colliders, vehicle, def);
+    this.gameplay = gameplay.session;
+
+    const environment = buildEnvironment(map.environment);
     const levelEnvironment: LevelEnvironment = {
       root: environment.group,
       background: environment.background,
       fog: environment.fog,
     };
 
+    const levelGameplay: LevelGameplay = {
+      update: (dt, input) => gameplay.update(dt, input),
+      dispose: () => {
+        const labels = gameplay.dispose();
+        this.gameplay = null;
+        return labels;
+      },
+    };
+
+    this.cameraController.configure({
+      distance: def.camera.distance,
+      height: def.camera.height,
+      lookAhead: def.camera.lookAhead,
+      fov: def.camera.fov,
+      ...this.cameraOverrides,
+    });
+
     return {
       levelId: map.id,
       root: built.group,
-      cameraTarget: built.target,
+      cameraTarget: vehicle.root,
       colliders: built.colliders,
       environment: levelEnvironment,
-      dispose: () => built.dispose(),
+      gameplay: levelGameplay,
+      dispose: () => {
+        const released: string[] = [];
+        try {
+          released.push(...levelGameplay.dispose());
+        } catch (error) {
+          console.warn('[engine] gameplay dispose failed', error);
+        }
+        released.push(...vehicle.dispose());
+        released.push(...built.dispose());
+        return released;
+      },
+    };
+  }
+
+  /** Wires controller + collision + objective + scoring for one level. */
+  private createGameplay(
+    map: GameMap,
+    colliders: readonly Collider[],
+    vehicle: CreatedVehicle,
+    def: VehicleDef,
+  ): { session: GameplaySession; update: (dt: number, input: GameInputState) => void; dispose: () => string[] } {
+    const spawn = map.spawn;
+    const controller = VehicleController.fromDefinition(def, {
+      spawn: { x: spawn.position[0], z: spawn.position[2], heading: spawn.rotationY },
+    });
+    controller.state.y = spawn.position[1];
+
+    const scoring = new ScoringSystem({
+      starConfig: map.rules.starConfig ?? undefined,
+    });
+    scoring.begin(0);
+
+    const spot = map.objective.parkingSpot;
+    const objective = new ParkingObjective(
+      {
+        spotPos: { x: spot.position[0], z: spot.position[2] },
+        headingY: spot.rotationY,
+        posTolerance: Math.max(spot.size.width, spot.size.depth) * 0.45,
+        angleToleranceDeg: 25,
+        requiredSecondsInside: 2,
+      },
+      {
+        levelId: map.id,
+        events: this.events,
+        scoring,
+        collisionCount: () => scoring.collisionCount,
+      },
+    );
+
+    vehicle.root.position.set(spawn.position[0], spawn.position[1], spawn.position[2]);
+    vehicle.root.rotation.y = spawn.rotationY;
+
+    const size = def.collider.size;
+    const offsetY = def.collider.centerOffset[1];
+    const colliderCount = colliders.length;
+    const session: GameplaySession = {
+      controller,
+      vehicle,
+      objective,
+      scoring,
+      colliders,
+      collisionCooldown: 0,
+    };
+
+    const update = (dt: number, input: GameInputState): void => {
+      if (!(dt > 0)) return;
+      this.simSeconds += dt;
+
+      const state = controller.update(dt, input);
+
+      // --- collision resolve ------------------------------------------------
+      if (session.collisionCooldown > 0) session.collisionCooldown -= dt;
+      if (colliderCount > 0) {
+        const aabb = vehicleAABB(state.x, state.z, offsetY, size, state.heading);
+        const result = testCollision(aabb, session.colliders);
+        if (result.hit) {
+          // Push out along the surface normal and kill the speed into it.
+          state.x += result.normal[0] * result.minPenetration;
+          state.z += result.normal[2] * result.minPenetration;
+          controller.stop();
+          if (session.collisionCooldown <= 0) {
+            session.collisionCooldown = 0.35;
+            scoring.addCollision();
+            this.events.emit('vehicle:collision', {
+              colliderId: result.colliderId,
+              tag: result.tag,
+              penetration: result.minPenetration,
+            });
+          }
+        }
+      }
+
+      // --- parking objective ------------------------------------------------
+      objective.update(dt, state);
+
+      // --- render sync (fixed step -> visual) --------------------------------
+      vehicle.root.position.set(state.x, state.y, state.z);
+      vehicle.root.rotation.y = state.heading;
+    };
+
+    const dispose = (): string[] => {
+      const released: string[] = [];
+      objective.reset();
+      released.push('gameplay:objective');
+      released.push(`gameplay:vehicle:${def.id}`);
+      return released;
+    };
+
+    return { session, update, dispose };
+  }
+
+  /** Last-resort definition if the repository lost the default car. */
+  private async fallbackVehicleDef(): Promise<VehicleDef> {
+    const vehicles = await this.vehicleRepository.listVehicles();
+    const first = vehicles[0];
+    if (first) return first;
+    console.warn('[engine] no vehicle definitions found, using built-in defaults');
+    return {
+      schemaVersion: 1,
+      id: 'fallback_car',
+      name: 'Fallback',
+      model: 'car_hero',
+      collider: { type: 'box', centerOffset: [0, 0.75, 0], size: [1.8, 1.4, 4.2] },
+      handling: {
+        maxSpeed: 100,
+        accel: 28,
+        brake: 60,
+        steerRate: 1.2,
+        steerResponse: 6,
+        drag: 0.35,
+        rollFriction: 8,
+        turnRadius: 6,
+      },
+      skinTargets: { body: ['body'], wheels: ['wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr'] },
+      camera: { distance: 7, height: 3.2, lookAhead: 3, fov: 60 },
+      placeholder: true,
     };
   }
 
@@ -320,7 +562,15 @@ export class GameEngine {
   }
 
   private fixedUpdate(fixedDelta: number): void {
-    this.level?.update?.(fixedDelta);
+    const level = this.level;
+    if (!level) return;
+
+    if (level.gameplay) {
+      const input = this.input.getState();
+      level.gameplay.update(fixedDelta, input);
+    }
+
+    level.update?.(fixedDelta);
   }
 
   private renderFrame(_alpha: number, delta: number): void {

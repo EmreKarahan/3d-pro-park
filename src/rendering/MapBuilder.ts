@@ -15,6 +15,11 @@ export interface MapBuilderOptions {
   prefabs?: PrefabRegistry;
   /** Draw wireframe collider boxes (debug only). */
   debugColliders?: boolean;
+  /**
+   * Build the primitive player vehicle at the spawn point.
+   * `false` when the caller adds its own vehicle (Phase 6 VehicleFactory).
+   */
+  createPlayer?: boolean;
 }
 
 export interface BuiltMap {
@@ -22,7 +27,10 @@ export interface BuiltMap {
   readonly group: THREE.Group;
   /** Solid colliders in world space, ready for the collision system. */
   readonly colliders: Collider[];
-  /** Camera follow target (the placeholder player vehicle). */
+  /**
+   * Camera follow target. The primitive player vehicle when `createPlayer` is
+   * enabled, otherwise an empty anchor at the spawn point.
+   */
   readonly target: THREE.Object3D;
   readonly spawn: SpawnPoint;
   readonly parkingSpot: ParkingSpot;
@@ -50,10 +58,12 @@ export function disposeMap(root: THREE.Object3D): string[] {
 export class MapBuilder {
   private readonly prefabs: PrefabRegistry;
   private readonly debugColliders: boolean;
+  private readonly createPlayer: boolean;
 
   constructor(options: MapBuilderOptions = {}) {
     this.prefabs = options.prefabs ?? new Map<string, Prefab>();
     this.debugColliders = options.debugColliders ?? false;
+    this.createPlayer = options.createPlayer ?? true;
   }
 
   build(map: GameMap): BuiltMap {
@@ -68,7 +78,9 @@ export class MapBuilder {
 
     group.add(this.createParkingMarker(map.objective.parkingSpot));
 
-    const target = this.createPlayerPlaceholder(map.spawn);
+    const target = this.createPlayer
+      ? this.createPlayerPlaceholder(map.spawn)
+      : this.createSpawnAnchor(map.spawn);
     group.add(target);
 
     if (this.debugColliders) group.add(this.createColliderDebug(colliders));
@@ -209,6 +221,15 @@ export class MapBuilder {
     }
 
     return group;
+  }
+
+  /** Empty camera anchor used when the caller supplies its own vehicle. */
+  private createSpawnAnchor(spawn: SpawnPoint): THREE.Object3D {
+    const anchor = new THREE.Group();
+    anchor.name = 'player-spawn-anchor';
+    anchor.position.set(spawn.position[0], spawn.position[1], spawn.position[2]);
+    anchor.rotation.y = spawn.rotationY;
+    return anchor;
   }
 
   // --- player placeholder (Phase 6 replaces with the real car) --------------

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Environment } from '../content/maps/types';
 import { disposeObjectTree } from './SceneManager';
-import textureManifest from '../content/manifest/textures.json';
+import { getGroundAsset } from '../content/manifest/assets';
 
 /**
  * Turns a map's `environment` block into lights, ground and fog.
@@ -9,22 +9,10 @@ import textureManifest from '../content/manifest/textures.json';
  * The factory never touches the scene directly: `GameEngine` attaches the
  * returned group via `SceneManager.setEnvironment()` and applies
  * `background`/`fog`.
+ *
+ * Ground textures are resolved through the single asset manifest
+ * (`content/manifest/assets.ts`), so shipping a real texture only flips a flag.
  */
-
-export interface GroundTextureEntry {
-  id: string;
-  path: string;
-  /** `true` = no real asset yet, fall back to the solid color. */
-  placeholder: boolean;
-}
-
-const MANIFEST_TEXTURES: GroundTextureEntry[] = (
-  (textureManifest as { textures?: GroundTextureEntry[] }).textures ?? []
-).filter((entry) => typeof entry?.id === 'string' && typeof entry?.path === 'string');
-
-export function findGroundTexture(textureId: string): GroundTextureEntry | undefined {
-  return MANIFEST_TEXTURES.find((entry) => entry.id === textureId);
-}
 
 interface PresetLookup {
   sky: number;
@@ -181,7 +169,7 @@ export function buildEnvironment(environment: Environment): BuiltEnvironment {
 function applyGroundTexture(mesh: THREE.Mesh, textureId: string | undefined): void {
   if (!textureId) return;
 
-  const entry = findGroundTexture(textureId);
+  const entry = getGroundAsset(textureId);
   if (!entry) {
     console.warn(`[environment] unknown ground texture "${textureId}", using solid color`);
     return;
@@ -204,7 +192,7 @@ function applyGroundTexture(mesh: THREE.Mesh, textureId: string | undefined): vo
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.wrapS = THREE.RepeatWrapping;
     texture.wrapT = THREE.RepeatWrapping;
-    texture.repeat.set(8, 8);
+    texture.repeat.set(entry.scale, entry.scale);
     texture.anisotropy = 4;
     const material = mesh.material as THREE.MeshStandardMaterial;
     material.map = texture;

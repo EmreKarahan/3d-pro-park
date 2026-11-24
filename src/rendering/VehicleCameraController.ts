@@ -37,7 +37,7 @@ export const DEFAULT_VEHICLE_CAMERA: VehicleCameraConfig = Object.freeze({
 
 export class VehicleCameraController {
   private readonly camera: THREE.PerspectiveCamera;
-  private readonly config: VehicleCameraConfig;
+  private config: VehicleCameraConfig;
 
   private target: THREE.Object3D | null = null;
 
@@ -58,6 +58,17 @@ export class VehicleCameraController {
 
   get currentTarget(): THREE.Object3D | null {
     return this.target;
+  }
+
+  /** Updates follow tuning (e.g. per-vehicle camera from its definition). */
+  configure(partial: Partial<VehicleCameraConfig>): void {
+    this.config = { ...this.config, ...partial };
+    this.applyFov();
+  }
+
+  /** Current (read-only) tuning. */
+  get configSnapshot(): Readonly<VehicleCameraConfig> {
+    return this.config;
   }
 
   /** Changes the followed object. Snaps instantly to avoid a fly-in. */
