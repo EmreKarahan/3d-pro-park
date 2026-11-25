@@ -6,6 +6,7 @@ import { JsonVehicleRepository } from './content/cars/JsonVehicleRepository';
 import { LEVEL_COUNT } from './content/maps/MapGenerator';
 import { resolveStorageProvider } from './platform/StorageProviderFactory';
 import { SettingsManager } from './settings/SettingsManager';
+import { GameSettingsApplier } from './settings/GameSettingsApplier';
 import { LocalProgressService } from './progression/LocalProgressService';
 import { levelIdFor } from './progression/UnlockManager';
 import { GameMenu } from './ui/GameMenu';
@@ -131,6 +132,17 @@ async function boot(): Promise<void> {
   const keyboard = new KeyboardInputAdapter();
   engine.inputManager.addAdapter(keyboard);
 
+  // --- visuals: apply saved settings (fog/shadow/a11y) ---------------------
+  const settingsApplier = new GameSettingsApplier({
+    visuals: {
+      setShadows: (enabled) => engine.setVisuals({ shadows: enabled }),
+      setFog: (enabled) => engine.setVisuals({ fog: enabled }),
+    },
+  });
+  settingsApplier.apply(settings.value);
+  // Re-apply after a level loads: fog depends on the map's preset.
+  engine.events.on('level:loaded', () => settingsApplier.apply(settings.value));
+
   const touch = wantsTouchOverlay()
     ? new TouchInputAdapter({ container: document.getElementById('app') ?? container })
     : null;
@@ -167,9 +179,8 @@ async function boot(): Promise<void> {
         await engine.setVehicleId(vehicleId);
         menu.setCurrentVehicle(vehicleId);
       },
-      onSettingsChange: () => {
-        // Settings are persisted by SettingsManager; future systems can read
-        // them via `settings.value` (audio volumes, quality, etc.).
+      onSettingsChange: (next) => {
+        settingsApplier.apply(next);
       },
       onVisibilityChange: (open) => {
         if (open) {

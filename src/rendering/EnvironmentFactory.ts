@@ -22,6 +22,10 @@ interface PresetLookup {
   sunColor: number;
   sunIntensity: number;
   ambient: number;
+  /** Exponential fog density (0 = no atmospheric fog). */
+  fogDensity: number;
+  /** Extra warm ambient used at night so the lot stays readable. */
+  nightBoost: number;
 }
 
 const PRESETS: Record<Environment['preset'], PresetLookup> = {
@@ -33,6 +37,8 @@ const PRESETS: Record<Environment['preset'], PresetLookup> = {
     sunColor: 0xfff4e2,
     sunIntensity: 1.85,
     ambient: 0.25,
+    fogDensity: 0,
+    nightBoost: 0,
   },
   dusk: {
     sky: 0x4a3d5c,
@@ -42,6 +48,8 @@ const PRESETS: Record<Environment['preset'], PresetLookup> = {
     sunColor: 0xffa45c,
     sunIntensity: 1.35,
     ambient: 0.3,
+    fogDensity: 0.008,
+    nightBoost: 0.1,
   },
   night: {
     sky: 0x0b0f14,
@@ -51,6 +59,32 @@ const PRESETS: Record<Environment['preset'], PresetLookup> = {
     sunColor: 0x9db8ff,
     sunIntensity: 0.5,
     ambient: 0.35,
+    fogDensity: 0.018,
+    nightBoost: 0.45,
+  },
+  /** Moonlit night: darker sky, warmer lamps, denser fog. */
+  nite: {
+    sky: 0x070a0f,
+    hemiSky: 0x2a3a52,
+    hemiGround: 0x080a0e,
+    hemiIntensity: 0.34,
+    sunColor: 0x8ea9d8,
+    sunIntensity: 0.32,
+    ambient: 0.22,
+    fogDensity: 0.028,
+    nightBoost: 0.7,
+  },
+  /** Flat grey daylight: soft shadows, muted colors, light haze. */
+  overcast: {
+    sky: 0x9aa3ad,
+    hemiSky: 0xdfe4ea,
+    hemiGround: 0x3a4048,
+    hemiIntensity: 1.0,
+    sunColor: 0xdde3ea,
+    sunIntensity: 0.95,
+    ambient: 0.42,
+    fogDensity: 0.014,
+    nightBoost: 0,
   },
 };
 
@@ -60,6 +94,8 @@ export interface BuiltEnvironment {
   background: number;
   /** `null` = no fog (or weather/preset does not need it). */
   fog: { color: number; near: number; far: number } | null;
+  /** Exponential fog density for atmospheric haze (0 = none). */
+  fogDensity: number;
   dispose(): string[];
 }
 
@@ -120,9 +156,19 @@ export function buildEnvironment(environment: Environment): BuiltEnvironment {
   sun.castShadow = false;
   group.add(sun);
 
-  const ambient = new THREE.AmbientLight(0xffffff, preset.ambient * weatherDamp);
+  const ambient = new THREE.AmbientLight(0xffffff, preset.ambient * weatherDamp + preset.nightBoost);
   ambient.name = 'ambient-light';
   group.add(ambient);
+
+  // Warm lot illumination for night presets: two cheap point lights only.
+  if (preset.nightBoost > 0) {
+    for (const x of [-10, 10]) {
+      const lampLight = new THREE.PointLight(0xffc98a, 14 + preset.nightBoost * 10, 34, 2);
+      lampLight.position.set(x, 6.5, 0);
+      lampLight.name = `lot-lamp-light-${x}`;
+      group.add(lampLight);
+    }
+  }
 
   // --- ground ---------------------------------------------------------------
   const groundSize = environment.ground.size;
@@ -162,6 +208,7 @@ export function buildEnvironment(environment: Environment): BuiltEnvironment {
     group,
     background: background.getHex(),
     fog,
+    fogDensity: preset.fogDensity * (weather === 'clear' ? 1 : 1.6),
     dispose(): string[] {
       const released = disposeObjectTree(group);
       group.removeFromParent();

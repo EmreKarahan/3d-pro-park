@@ -15,6 +15,7 @@ describe('SettingsManager', () => {
     expect(manager.isLoaded).toBe(true);
     expect(loaded.graphics.quality).toBe('medium');
     expect(loaded.graphics.shadows).toBe(false);
+    expect(loaded.graphics.fog).toBe(true);
     expect(loaded.graphics.fpsTarget).toBe(60);
     expect(loaded.localization.language).toBe('tr');
   });

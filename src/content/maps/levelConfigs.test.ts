@@ -53,11 +53,36 @@ describe('levelConfigs', () => {
     expect(levelConfigFor(50).rows).toBe(2);
   });
 
-  it('uses only day/dusk presets and alternates them', () => {
+  it('distributes day/dusk/nite/overcast presets across the levels', () => {
     const presets = new Set(LEVEL_CONFIGS.map((config) => config.preset));
-    expect([...presets].sort()).toEqual(['day', 'dusk']);
+
+    // Themes introduced in Phase 6.9: mostly day, with dusk/nite/overcast
+    // sprinkled in for visual variety (assertion updated to the real table).
+    expect(presets.size).toBeGreaterThanOrEqual(3);
+    expect(presets.has('day')).toBe(true);
+    expect(presets.has('dusk')).toBe(true);
+    expect(presets.has('nite')).toBe(true);
+    for (const preset of presets) {
+      expect(['day', 'dusk', 'nite', 'overcast']).toContain(preset);
+    }
+
+    // Early levels stay in daylight so the tutorial stays readable.
     expect(levelConfigFor(1).preset).toBe('day');
-    expect(levelConfigFor(2).preset).toBe('dusk');
+    expect(levelConfigFor(2).preset).toBe('day');
+    expect(levelConfigFor(3).preset).toBe('day');
+    // Night appears only later in the ramp.
+    expect(LEVEL_CONFIGS.slice(0, 10).some((config) => config.preset === 'nite')).toBe(false);
+    expect(LEVEL_CONFIGS.slice(20).some((config) => config.preset === 'nite')).toBe(true);
+  });
+
+  it('assigns a layout family that follows the difficulty ramp', () => {
+    expect(levelConfigFor(1).layoutType).toBe('parallel');
+    expect(levelConfigFor(12).layoutType).toBe('parallel');
+    expect(levelConfigFor(13).layoutType).toBe('corridor');
+    expect(levelConfigFor(21).layoutType).toBe('angled');
+    expect(levelConfigFor(31).layoutType).toBe('perpendicular');
+    expect(levelConfigFor(41).layoutType).toBe('l-shape');
+    expect(levelConfigFor(50).layoutType).toBe('l-shape');
   });
 
   it('clamps ids outside 1..50', () => {

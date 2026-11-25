@@ -41,6 +41,8 @@ export interface GraphicsSettings {
   quality: GraphicsQuality;
   /** Real-time shadow maps (off by default for mobile performance). */
   shadows: boolean;
+  /** Distance/atmospheric fog (off by default for mobile performance). */
+  fog: boolean;
   /** Preferred frame rate; the renderer may degrade quality to hold it. */
   fpsTarget: number;
   /** Upper clamp for devicePixelRatio. */

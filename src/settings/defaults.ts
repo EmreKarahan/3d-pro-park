@@ -34,6 +34,9 @@ export const DEFAULT_SETTINGS: GameSettings = deepFreeze<GameSettings>({
   graphics: {
     quality: 'medium',
     shadows: false,
+    // Atmospheric haze is nearly free (FogExp2, no extra draw calls) and it is
+    // what makes the dusk/nite themes read. The toggle turns it off entirely.
+    fog: true,
     fpsTarget: 60,
     pixelRatioCap: 2,
     antialias: true,

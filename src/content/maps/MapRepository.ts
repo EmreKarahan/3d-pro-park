@@ -285,7 +285,13 @@ function readEnvironment(value: unknown, issues: string[]): Environment {
   if (!groundRaw) issues.push('environment.ground: required object');
 
   return {
-    preset: readEnum(value['preset'], 'environment.preset', issues, ['day', 'dusk', 'night'] as const, 'day'),
+    preset: readEnum(
+      value['preset'],
+      'environment.preset',
+      issues,
+      ['day', 'dusk', 'night', 'nite', 'overcast'] as const,
+      'day',
+    ),
     timeOfDay: readNumber(value['timeOfDay'], 'environment.timeOfDay', issues, 12, { min: 0, max: 24 }),
     weather: readEnum(value['weather'], 'environment.weather', issues, ['clear', 'rain', 'fog'] as const, 'clear'),
     ground: {

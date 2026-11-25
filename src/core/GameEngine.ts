@@ -128,7 +128,7 @@ export class GameEngine {
   private readonly input: InputManager;
   private readonly cameraOverrides: Partial<VehicleCameraConfig> | undefined;
   private vehicleId: string;
-  private readonly fogEnabled: boolean;
+  private fogEnabled: boolean;
 
   private level: LevelContent | null = null;
   private prefabs: Map<string, Prefab> | null = null;
@@ -151,7 +151,8 @@ export class GameEngine {
     this.input = options.inputManager ?? new InputManager();
     this.cameraOverrides = options.cameraConfig;
     this.vehicleId = options.vehicleId ?? DEFAULT_VEHICLE_ID;
-    this.fogEnabled = options.fog ?? false;
+    // Fog follows the map unless the player turns it off (settings toggle).
+    this.fogEnabled = options.fog ?? true;
     this.levelLoader = options.levelLoader ?? ((levelId) => this.buildJsonLevel(levelId));
 
     this.sceneManager = new SceneManager({ fog: this.fogEnabled });
@@ -240,6 +241,28 @@ export class GameEngine {
   /** The engine's input manager (register adapters here). */
   get inputManager(): InputManager {
     return this.input;
+  }
+
+  /**
+   * Applies player visual preferences (settings screen).
+   * Safe to call at any time; re-applies fog for the active level.
+   */
+  setVisuals(options: { shadows?: boolean; fog?: boolean }): void {
+    if (this.disposed) return;
+
+    if (typeof options.shadows === 'boolean') {
+      this.rendererHost.renderer.shadowMap.enabled = options.shadows;
+      this.scene.traverse((object) => {
+        const mesh = object as unknown as { castShadow?: boolean; receiveShadow?: boolean };
+        if (typeof mesh.castShadow === 'boolean') mesh.castShadow = options.shadows === true;
+        if (typeof mesh.receiveShadow === 'boolean') mesh.receiveShadow = options.shadows === true;
+      });
+    }
+
+    if (typeof options.fog === 'boolean' && options.fog !== this.fogEnabled) {
+      this.fogEnabled = options.fog;
+      this.applyEnvironment(this.level?.environment);
+    }
   }
 
   /** Starts the RAF loop. */
@@ -393,6 +416,7 @@ export class GameEngine {
       root: environment.group,
       background: environment.background,
       fog: environment.fog,
+      fogDensity: environment.fogDensity,
     };
 
     const levelGameplay: LevelGameplay = {
@@ -581,18 +605,29 @@ export class GameEngine {
   }
 
   private applyEnvironment(environment: LevelEnvironment | undefined): void {
+    const fogAllowed = this.fogEnabled;
+    const applyFog = (color: number, density: number): void => {
+      this.scene.fog = fogAllowed && density > 0 ? new THREE.FogExp2(color, density) : null;
+    };
+
     if (!environment) {
       this.sceneManager.setEnvironment(null);
       this.scene.background = new THREE.Color(DEFAULT_BACKGROUND);
-      this.scene.fog = this.fogEnabled ? new THREE.Fog(DEFAULT_BACKGROUND, 40, 140) : null;
+      this.scene.fog = fogAllowed ? new THREE.Fog(DEFAULT_BACKGROUND, 40, 140) : null;
       return;
     }
 
     this.sceneManager.setEnvironment(environment.root);
     this.scene.background = new THREE.Color(environment.background);
-    this.scene.fog = environment.fog
-      ? new THREE.Fog(environment.fog.color, environment.fog.near, environment.fog.far)
-      : null;
+
+    const density = environment.fogDensity ?? 0;
+    if (density > 0) {
+      applyFog(environment.fog?.color ?? environment.background, density);
+    } else {
+      this.scene.fog = fogAllowed && environment.fog
+        ? new THREE.Fog(environment.fog.color, environment.fog.near, environment.fog.far)
+        : null;
+    }
   }
 
   private disposeLevel(): string[] {

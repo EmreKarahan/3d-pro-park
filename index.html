@@ -149,6 +149,46 @@
         top: 50%;
         transform: translate(-50%, -50%);
       }
+
+      /* --- accessibility classes (toggled by GameSettingsApplier) --------- */
+      .a11y-high-contrast {
+        --a11y-outline: 3px solid #ffe066;
+      }
+
+      .a11y-high-contrast .park-input-btn,
+      .a11y-high-contrast .park-input-gear,
+      .a11y-high-contrast .park-hud__pill,
+      .a11y-high-contrast .park-level,
+      .a11y-high-contrast .park-car,
+      .a11y-high-contrast .park-toggle,
+      .a11y-high-contrast .park-tab {
+        border: 2px solid #ffe066 !important;
+        outline: 1px solid #000 !important;
+      }
+
+      .a11y-high-contrast .park-input-wheel {
+        border-color: #ffe066 !important;
+        box-shadow: 0 0 0 3px #000, 0 6px 18px rgba(0, 0, 0, 0.55) !important;
+      }
+
+      .a11y-large-text {
+        font-size: 17px;
+      }
+
+      .a11y-large-text .park-hud__pill,
+      .a11y-large-text .park-tab,
+      .a11y-large-text .park-setting__label {
+        font-size: 15px;
+      }
+
+      /* Reduced motion: kill CSS transitions/animations in the game shell. */
+      .a11y-reduced-motion *,
+      .a11y-reduced-motion *::before,
+      .a11y-reduced-motion *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+      }
     </style>
   </head>
   <body>

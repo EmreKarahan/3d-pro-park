@@ -16,6 +16,8 @@ export interface LevelEnvironment {
   /** `0xrrggbb` scene background. */
   readonly background: number;
   readonly fog: { readonly color: number; readonly near: number; readonly far: number } | null;
+  /** Exponential haze density (0 = none). Optional for backwards compatibility. */
+  readonly fogDensity?: number;
 }
 
 /**

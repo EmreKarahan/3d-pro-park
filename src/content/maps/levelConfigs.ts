@@ -1,5 +1,9 @@
 import type { LevelConfig } from './MapGenerator';
 import { LEVEL_COUNT } from './MapGenerator';
+import { layoutForLevel, presetForLevel } from './layoutTypes';
+
+export type { LayoutType } from './layoutTypes';
+export { layoutForLevel, presetForLevel } from './layoutTypes';
 
 /**
  * The 50 level configs driving `MapGenerator`.
@@ -48,6 +52,7 @@ export function levelConfigFor(id: number): LevelConfig {
   return {
     id: clampedId,
     name: `Bölüm ${String(clampedId).padStart(2, '0')}`,
+    layoutType: layoutForLevel(clampedId),
     slots,
     rows,
     corridorWidth,
@@ -59,7 +64,7 @@ export function levelConfigFor(id: number): LevelConfig {
     posTolerance: round(1.2 - t * 0.7, 2),
     requiredSeconds: round(2 + t * 0.5, 2),
     timeLimit: Math.round(120 - t * 75),
-    preset: clampedId % 3 === 2 ? 'dusk' : 'day',
+    preset: presetForLevel(clampedId),
     colliderSeed: 1000 + clampedId * 37,
   };
 }

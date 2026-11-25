@@ -385,10 +385,28 @@ export class GameMenu {
 
     list.appendChild(
       this.settingRow(
+        'Sis / atmosfer',
+        'Mesafe sisi (daha yoğun hava)',
+        settings.graphics.fog,
+        (next) => this.applySetting('graphics.fog', next),
+      ),
+    );
+
+    list.appendChild(
+      this.settingRow(
         'Hareketi azalt',
         'Kamera sarsıntısını azaltır',
         settings.accessibility.reducedMotion,
         (next) => this.applySetting('accessibility.reducedMotion', next),
+      ),
+    );
+
+    list.appendChild(
+      this.settingRow(
+        'Yüksek kontrast',
+        'Arayüz kenarlıklarını belirginleştirir',
+        settings.accessibility.highContrast,
+        (next) => this.applySetting('accessibility.highContrast', next),
       ),
     );
 

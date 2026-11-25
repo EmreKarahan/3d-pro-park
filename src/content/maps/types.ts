@@ -9,7 +9,7 @@
 /** Fixed-length `[x, y, z]` tuple used by every transform in the data model. */
 export type Vec3Tuple = [number, number, number];
 
-export type MapPreset = 'day' | 'dusk' | 'night';
+export type MapPreset = 'day' | 'dusk' | 'night' | 'nite' | 'overcast';
 export type WeatherKind = 'clear' | 'rain' | 'fog';
 export type ColliderShape = 'box' | 'cylinder';
 
