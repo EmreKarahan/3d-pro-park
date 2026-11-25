@@ -127,7 +127,7 @@ export class GameEngine {
   private readonly propFactory: PropFactory;
   private readonly input: InputManager;
   private readonly cameraOverrides: Partial<VehicleCameraConfig> | undefined;
-  private readonly vehicleId: string;
+  private vehicleId: string;
   private readonly fogEnabled: boolean;
 
   private level: LevelContent | null = null;
@@ -219,6 +219,22 @@ export class GameEngine {
   /** Collisions recorded this run. */
   get collisionCount(): number {
     return this.gameplay?.scoring.collisionCount ?? 0;
+  }
+
+  /** Currently selected player vehicle id. */
+  get selectedVehicleId(): string {
+    return this.vehicleId;
+  }
+
+  /**
+   * Swaps the player vehicle. Reloads the active level so the new model and
+   * handling apply immediately (menu/garage use).
+   */
+  async setVehicleId(vehicleId: string): Promise<void> {
+    if (vehicleId === this.vehicleId) return;
+    this.vehicleId = vehicleId;
+    const levelId = this.level?.levelId;
+    if (levelId) await this.loadLevel(levelId);
   }
 
   /** The engine's input manager (register adapters here). */

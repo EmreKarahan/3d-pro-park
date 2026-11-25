@@ -49,46 +49,117 @@ const INPUT_STYLES = `
 }
 .park-input-btn:active { background: rgba(255, 107, 53, 0.75); }
 .park-input-btn[data-input="horn"] { min-width: 56px; min-height: 56px; border-radius: 50%; }
-.park-input-gears { display: flex; gap: 6px; pointer-events: none; }
-.park-input-gear {
-  pointer-events: auto;
-  touch-action: none;
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.3);
-  background: rgba(20, 22, 28, 0.55);
-  color: #fff;
-  font-size: 13px;
-  font-weight: 700;
-  -webkit-tap-highlight-color: transparent;
-}
-.park-input-gear[aria-pressed="true"] {
-  background: rgba(255, 107, 53, 0.9);
-  border-color: #ff6b35;
-}
-.park-input-steer {
+
+/* --- steering wheel ------------------------------------------------------ */
+.park-input-wheel {
   pointer-events: auto;
   touch-action: none;
   position: absolute;
-  left: calc(env(safe-area-inset-left, 0px) + 8px);
-  right: calc(env(safe-area-inset-right, 0px) + 8px);
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 100px);
-  height: 120px;
-  border-radius: 24px;
-  border: 1px dashed rgba(255, 255, 255, 0.18);
-  background: linear-gradient(90deg, rgba(255, 255, 255, 0.03), rgba(255, 255, 255, 0.08));
-}
-.park-input-steer-label {
-  position: absolute;
-  inset: 0;
+  left: calc(env(safe-area-inset-left, 0px) + 14px);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
+  width: 140px;
+  height: 140px;
+  border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  color: rgba(255, 255, 255, 0.35);
-  font-size: 12px;
-  letter-spacing: 0.14em;
+  background: radial-gradient(circle at 50% 45%, rgba(38, 44, 54, 0.86), rgba(12, 15, 19, 0.92));
+  border: 2px solid rgba(255, 255, 255, 0.5);
+  box-shadow:
+    0 6px 18px rgba(0, 0, 0, 0.55),
+    inset 0 0 18px rgba(0, 0, 0, 0.6);
+  -webkit-tap-highlight-color: transparent;
+}
+.park-input-wheel__rotor {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  transition: transform 60ms linear;
+}
+.park-input-wheel__rim {
+  position: absolute;
+  inset: 10px;
+  border-radius: 50%;
+  border: 9px solid #e8edf4;
+  box-shadow: inset 0 0 10px rgba(0, 0, 0, 0.45);
+}
+.park-input-wheel__spoke {
+  position: absolute;
+  background: #e8edf4;
+  border-radius: 3px;
+  left: 50%;
+  top: 50%;
+  transform-origin: 0 0;
+}
+.park-input-wheel__spoke--left {
+  width: 46px;
+  height: 9px;
+  transform: rotate(180deg) translateX(-1px);
+}
+.park-input-wheel__spoke--right {
+  width: 46px;
+  height: 9px;
+}
+.park-input-wheel__spoke--down {
+  width: 9px;
+  height: 44px;
+  transform: rotate(90deg);
+}
+.park-input-wheel__hub {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 42px;
+  height: 42px;
+  margin: -21px 0 0 -21px;
+  border-radius: 50%;
+  background: linear-gradient(160deg, #3d4654, #1b2028);
+  border: 2px solid rgba(255, 255, 255, 0.55);
+}
+.park-input-wheel__marker {
+  position: absolute;
+  left: 50%;
+  top: 6px;
+  width: 4px;
+  height: 18px;
+  margin-left: -2px;
+  border-radius: 2px;
+  background: #ff6b35;
+}
+.park-input-wheel__hint {
+  position: absolute;
+  bottom: -18px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  color: rgba(255, 255, 255, 0.55);
   text-transform: uppercase;
+}
+
+/* Gears sit to the right of the wheel, vertically stacked. */
+.park-input-gears {
+  position: absolute;
+  left: calc(env(safe-area-inset-left, 0px) + 166px);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 76px);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  pointer-events: none;
+}
+.park-input-gear {
+  pointer-events: auto;
+  touch-action: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  background: rgba(20, 22, 28, 0.62);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  -webkit-tap-highlight-color: transparent;
 }
 `;
 
@@ -142,6 +213,7 @@ export class TouchInputAdapter implements InputAdapter {
   private disposed = false;
 
   private steerElement: HTMLElement | null = null;
+  private wheelRotor: HTMLElement | null = null;
 
   constructor(options: TouchInputAdapterOptions = {}) {
     this.steerRangePx = Math.max(24, options.steerRangePx ?? 110);
@@ -198,6 +270,7 @@ export class TouchInputAdapter implements InputAdapter {
     this.steerValue = 0;
     this.steerPointerId = null;
     this.steerElement = null;
+    this.wheelRotor = null;
   }
 
   // --- DOM -----------------------------------------------------------------
@@ -206,28 +279,54 @@ export class TouchInputAdapter implements InputAdapter {
     const overlay = this.createElement('div', 'park-input-overlay');
     overlay.setAttribute('data-input-overlay', 'touch');
 
-    const steer = this.createElement('div', 'park-input-steer');
-    steer.setAttribute('data-input', 'steer');
-    const steerLabel = this.createElement('span', 'park-input-steer-label');
-    steerLabel.textContent = 'steer';
-    steer.appendChild(steerLabel);
+    const steer = this.buildWheel();
     overlay.appendChild(steer);
-
-    const leftCluster = this.createElement('div', 'park-input-cluster');
-    leftCluster.appendChild(this.createGearGroup());
+    overlay.appendChild(this.createGearGroup());
 
     const rightCluster = this.createElement('div', 'park-input-cluster');
     rightCluster.appendChild(this.createButton('horn', 'HORN', 'park-input-btn'));
     rightCluster.appendChild(this.createButton('brake', 'BRAKE', 'park-input-btn'));
     rightCluster.appendChild(this.createButton('gas', 'GAS', 'park-input-btn'));
-
-    overlay.appendChild(leftCluster);
     overlay.appendChild(rightCluster);
+
     container.appendChild(overlay);
     this.ownedNodes.push(overlay);
 
     this.steerElement = steer;
     this.bindDom();
+  }
+
+  /** Visible steering wheel; dragging it turns the car. */
+  private buildWheel(): HTMLElement {
+    const wheel = this.createElement('div', 'park-input-wheel');
+    wheel.setAttribute('data-input', 'steer');
+    wheel.setAttribute('role', 'slider');
+    wheel.setAttribute('aria-label', 'Direksiyon');
+    wheel.setAttribute('aria-valuemin', '-1');
+    wheel.setAttribute('aria-valuemax', '1');
+    wheel.setAttribute('aria-valuenow', '0');
+
+    const rotor = this.createElement('div', 'park-input-wheel__rotor');
+    rotor.appendChild(this.createElement('div', 'park-input-wheel__rim'));
+
+    for (const spoke of ['left', 'right', 'down'] as const) {
+      const element = this.createElement(
+        'div',
+        `park-input-wheel__spoke park-input-wheel__spoke--${spoke}`,
+      );
+      rotor.appendChild(element);
+    }
+
+    rotor.appendChild(this.createElement('div', 'park-input-wheel__hub'));
+    rotor.appendChild(this.createElement('div', 'park-input-wheel__marker'));
+    wheel.appendChild(rotor);
+
+    const hint = this.createElement('span', 'park-input-wheel__hint');
+    hint.textContent = 'sürükle';
+    wheel.appendChild(hint);
+
+    this.wheelRotor = rotor;
+    return wheel;
   }
 
   private bindExisting(container: HTMLElement): void {
@@ -352,6 +451,7 @@ export class TouchInputAdapter implements InputAdapter {
     // +1 = left, -1 = right (`heading += yawRate * dt`).
     const raw = -(event.clientX - this.steerStartX) / this.steerRangePx;
     this.steerValue = Math.abs(raw) < this.deadzone ? 0 : clampNumber(raw, -1, 1);
+    this.syncWheel();
   };
 
   private onSteerEnd = (event: PointerEvent): void => {
@@ -366,7 +466,20 @@ export class TouchInputAdapter implements InputAdapter {
     }
     this.steerPointerId = null;
     this.steerValue = 0;
+    this.syncWheel();
   };
+
+  /** Rotates the visible wheel (max 135°) to match the current steer value. */
+  private syncWheel(): void {
+    const rotor = this.wheelRotor;
+    const wheel = this.steerElement;
+    if (!rotor) return;
+
+    // steer +1 = left = counter-clockwise = negative CSS rotation.
+    const degrees = -this.steerValue * 135;
+    rotor.style.transform = `rotate(${degrees.toFixed(1)}deg)`;
+    wheel?.setAttribute('aria-valuenow', this.steerValue.toFixed(2));
+  }
 
   private syncGearButtons(root: HTMLElement): void {
     for (const gear of GEARS) {

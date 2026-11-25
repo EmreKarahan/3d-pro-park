@@ -20,6 +20,8 @@ export const STORAGE_KEYS = Object.freeze({
   PROFILE_PREFIX: `${STORAGE_NAMESPACE}:profile:`,
   /** Prefix for per-profile progress records (`progress:<profileId>`). */
   PROGRESS_PREFIX: `${STORAGE_NAMESPACE}:progress:`,
+  /** Currently selected vehicle id (garage choice). */
+  SELECTED_VEHICLE: `${STORAGE_NAMESPACE}:selected-vehicle`,
   /** Local/remote sync bookkeeping (timestamps, dirty flags). */
   SYNC_STATE: `${STORAGE_NAMESPACE}:sync-state`,
 } as const);
