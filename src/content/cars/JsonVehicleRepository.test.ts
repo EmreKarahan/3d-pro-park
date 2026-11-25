@@ -22,9 +22,9 @@ describe('JsonVehicleRepository', () => {
     expect(def?.collider.size).toHaveLength(3);
     expect(def?.collider.centerOffset[1]).toBeGreaterThan(0);
 
-    expect(def?.handling.maxSpeed).toBe(95);
-    expect(def?.handling.accel).toBe(22);
-    expect(def?.handling.brake).toBe(55);
+    expect(def?.handling.maxSpeed).toBe(135);
+    expect(def?.handling.accel).toBe(48);
+    expect(def?.handling.brake).toBe(80);
     expect(def?.handling.turnRadius).toBeGreaterThan(0);
 
     expect(def?.skinTargets.body.length).toBeGreaterThan(0);

@@ -9,14 +9,14 @@
     "size": [1.85, 1.5, 4.3]
   },
   "handling": {
-    "maxSpeed": 145,
-    "accel": 46,
-    "brake": 78,
-    "steerRate": 1.35,
-    "steerResponse": 8.5,
-    "drag": 0.3,
-    "rollFriction": 7,
-    "turnRadius": 5.6
+    "maxSpeed": 210,
+    "accel": 85,
+    "brake": 110,
+    "steerRate": 1.5,
+    "steerResponse": 10,
+    "drag": 0.18,
+    "rollFriction": 4,
+    "turnRadius": 5.2
   },
   "skinTargets": {
     "body": ["body", "Body", "car_body"],

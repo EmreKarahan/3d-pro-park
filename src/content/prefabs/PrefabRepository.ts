@@ -21,6 +21,7 @@ import curbRedWhite from './curb_redwhite.json';
 import grassPatch from './grass_patch.json';
 import lineDashed from './line_dashed.json';
 import fence from './fence.json';
+import trafficCone from './traffic_cone.json';
 
 /**
  * Prefab loading/validation.
@@ -54,6 +55,7 @@ const DEFAULT_PREFABS: readonly unknown[] = [
   grassPatch as unknown,
   lineDashed as unknown,
   fence as unknown,
+  trafficCone as unknown,
 ];
 
 function isRecord(value: unknown): value is Record<string, unknown> {

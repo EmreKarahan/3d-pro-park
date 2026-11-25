@@ -58,9 +58,15 @@ export interface LevelConfig {
 /** Car half width + margin: the corridor must never be narrower than this. */
 export const CAR_WIDTH = 1.85;
 export const MIN_CORRIDOR = 3.4;
+const PILLAR_SIZE = 1;
+/** Half the car's collider width. */
+const CAR_WIDTH_HALF = CAR_WIDTH / 2;
+/** Car centre window opens on the other side only past this offset. */
+const WINDOW_OVERLAP_OFFSET = CAR_WIDTH_HALF + PILLAR_SIZE / 2;
 export const SLOT_WIDTH = 2.6;
 export const SLOT_DEPTH = 5.2;
-const PILLAR_SIZE = 1;
+/** Minimum Z distance between slalom pillars (must exceed the car length). */
+const PILLAR_SPACING = 5;
 
 /** Where the generated levels start/end. */
 export const LEVEL_COUNT = 50;
@@ -117,6 +123,27 @@ function starRulesFor(timeLimit: number): StarRules {
   };
 }
 
+/**
+ * Layout archetypes. Every one keeps obstacles hugging the corridor edges, so
+ * the drivable gap stays at least `corridorWidth - PILLAR_SIZE` (always wider
+ * than the car) while the *shape* of the challenge changes a lot.
+ */
+export type LevelLayout = 'slalom' | 'grid' | 'chicane' | 'spaced';
+
+/** Deterministic archetype per level, cycling through all four. */
+export function layoutForLevel(id: number): LevelLayout {
+  switch (id % 4) {
+    case 0:
+      return 'slalom';
+    case 1:
+      return 'grid';
+    case 2:
+      return 'chicane';
+    default:
+      return 'spaced';
+  }
+}
+
 /** Parked-car asset keys cycled for colour variety. */
 const PARKED_ASSETS = [
   'prop_parked_sedan',
@@ -149,7 +176,12 @@ export function generateMap(config: LevelConfig): GameMap {
   const minZ = (hasRearRow ? rearCurbZ : mainCurbZ) - 3;
 
   const corridorStartZ = targetZ + SLOT_DEPTH / 2 + 2.2;
-  const corridorLength = clamp(10 + config.obstacleCount * 1.4, 12, 28);
+  /**
+   * Pillars are spaced at least `PILLAR_SPACING` apart in Z. The car is 4.3
+   * long, so a tighter spacing would squeeze it between two pillars placed on
+   * opposite sides — that is what makes a corridor genuinely impassable.
+   */
+  const corridorLength = clamp(12 + config.obstacleCount * PILLAR_SPACING, 18, 82);
   const spawnZ = corridorStartZ + corridorLength;
   const maxZ = spawnZ + 4.5;
   const centerZ = (maxZ + minZ) / 2;
@@ -212,7 +244,8 @@ export function generateMap(config: LevelConfig): GameMap {
     );
   }
 
-  // --- parked cars (target stall always free) ------------------------------
+  // --- parked cars: the parking row is busy with traffic -------------------
+  // Target stall always stays empty; everything else can be occupied.
   const freeStalls: Array<{ x: number; z: number; rotation: number }> = [];
   for (let slot = 0; slot < config.slots; slot += 1) {
     if (slot === targetSlot) continue;
@@ -220,6 +253,7 @@ export function generateMap(config: LevelConfig): GameMap {
   }
   if (hasRearRow) {
     for (let slot = 0; slot < config.slots; slot += 1) {
+      if (slot === targetSlot) continue;
       freeStalls.push({ x: firstSlotX + slot * SLOT_WIDTH, z: rearZ, rotation: Math.PI });
     }
   }
@@ -240,21 +274,65 @@ export function generateMap(config: LevelConfig): GameMap {
     );
   }
 
-  // --- slalom pillars along the corridor -----------------------------------
+  // --- slalom / grid / chicane / spaced obstacles --------------------------
   const obstacleStart = corridorStartZ + 2;
   const obstacleEnd = Math.max(obstacleStart + 1, spawnZ - 5);
-  const innerOffset = Math.max(0, halfCorridor - PILLAR_SIZE / 2);
+  const obstacleSpan = obstacleEnd - obstacleStart;
+  const layout = layoutForLevel(config.id);
+
+  /**
+   * Pillar placement must be both passable and steerable.
+   *
+   * A pillar at `x` on the +side occupies `[x-0.5, x+0.5]`, so the car centre
+   * window is `[0.925 - halfCorridor, x - 1.425]` — and mirrored on the other
+   * side. Two opposite-side windows overlap only when `x >= 1.425`; then the car
+   * can weave with normal steering. On narrower corridors we therefore keep
+   * pillars on the same side in runs of two (chicane), which needs half the
+   * lateral swing per metre travelled.
+   */
+  const maxOffset = Math.max(0, halfCorridor - PILLAR_SIZE / 2);
+  const windowOverlap = maxOffset >= WINDOW_OVERLAP_OFFSET;
+  const runLength = windowOverlap ? 1 : 2;
+  /** Gate (pair) layout needs a gap wider than the car between two pillars. */
+  const gateFits = 2 * (maxOffset - PILLAR_SIZE / 2) >= CAR_WIDTH + 0.5;
+  const effectiveLayout: LevelLayout = layout === 'grid' && !gateFits ? 'chicane' : layout;
 
   for (let index = 0; index < config.obstacleCount; index += 1) {
     const ratio = config.obstacleCount === 1 ? 0.5 : (index + 0.5) / config.obstacleCount;
-    const jitter = (random() - 0.5) * 0.6;
-    const z = clamp(obstacleStart + ratio * (obstacleEnd - obstacleStart) + jitter, obstacleStart, obstacleEnd);
-    const side = index % 2 === 0 ? 1 : -1;
-    const x = side * innerOffset;
+    let z = clamp(obstacleStart + ratio * obstacleSpan, obstacleStart, obstacleEnd);
+    let offset = maxOffset;
+    let side: 1 | -1 = Math.floor(index / runLength) % 2 === 0 ? 1 : -1;
+
+    switch (effectiveLayout) {
+      case 'grid':
+        // Gate: two pillars at the same depth leaving a passable gap between.
+        z = clamp(
+          obstacleStart + (Math.floor(index / 2) + 0.5) * (obstacleSpan / Math.max(1, Math.ceil(config.obstacleCount / 2))),
+          obstacleStart,
+          obstacleEnd,
+        );
+        break;
+      case 'spaced':
+        // Same geometry as slalom, with a small organic drift towards centre.
+        offset = Math.max(maxOffset * 0.82, WINDOW_OVERLAP_OFFSET);
+        break;
+      default:
+        break;
+    }
+
+    const x = side * Math.max(0, offset);
     props.push(prop(`pillar_${index}`, 'pillar', [x, 0, z]));
     colliders.push(
       box(`pillar_${index}`, [x, 1.6, z], [PILLAR_SIZE, 3.2, PILLAR_SIZE], 'obstacle'),
     );
+  }
+
+  // --- traffic cones lining the bay entrance (decoration, no collider) -----
+  const coneCount = Math.min(6, Math.round(1 + config.id / 8));
+  for (let index = 0; index < coneCount; index += 1) {
+    const t = coneCount === 1 ? 0.5 : index / (coneCount - 1);
+    const x = -mainRowWidth / 2 + t * mainRowWidth;
+    props.push(prop(`cone_${index}`, 'traffic_cone', [x, 0, corridorStartZ - 0.8]));
   }
 
   // --- dashed centre line down the corridor --------------------------------

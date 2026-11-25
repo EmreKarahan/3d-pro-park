@@ -17,8 +17,6 @@ import { LEVEL_COUNT } from './MapGenerator';
  * - parked     1 -> 5
  */
 
-const PRESETS = ['day', 'dusk'] as const;
-
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
@@ -39,13 +37,13 @@ export function levelConfigFor(id: number): LevelConfig {
   const t = difficultyForLevel(clampedId);
 
   // Slots grow in two steps; the second row appears in the second half.
-  const slots = clampedId <= 14 ? 2 : 3;
+  const slots = clampedId <= 14 ? 2 : clampedId <= 34 ? 3 : 4;
   const rows: 1 | 2 = clampedId >= 26 ? 2 : 1;
   const totalStalls = slots * rows;
 
   const obstacleCount = Math.round(1 + t * 11);
   const corridorWidth = round(Math.max(3.5, 9 - t * 5.5), 2);
-  const parkedDesired = Math.round(1 + t * 4);
+  const parkedDesired = Math.round(1 + t * 6);
 
   return {
     id: clampedId,
@@ -61,7 +59,7 @@ export function levelConfigFor(id: number): LevelConfig {
     posTolerance: round(1.2 - t * 0.7, 2),
     requiredSeconds: round(2 + t * 0.5, 2),
     timeLimit: Math.round(120 - t * 75),
-    preset: PRESETS[(clampedId - 1) % PRESETS.length] ?? 'day',
+    preset: clampedId % 3 === 2 ? 'dusk' : 'day',
     colliderSeed: 1000 + clampedId * 37,
   };
 }
