@@ -91,3 +91,65 @@ export class UnlockManager {
     return [...this.requirements.keys()];
   }
 }
+
+// ---------------------------------------------------------------------------
+// Level progression chain (Phase 6.7)
+// ---------------------------------------------------------------------------
+
+/** Total playable levels in the 1..50 progression. */
+export const TOTAL_LEVELS = 50;
+
+/** `level_007` style id for a 1-based index. */
+export function levelIdFor(index: number): string {
+  return `level_${String(index).padStart(3, '0')}`;
+}
+
+/** Stars recorded per level (`level_001` -> 3). Progress-only data. */
+export type StarsByLevel = Readonly<Record<string, number>>;
+
+/** True once a level has been completed with at least one star. */
+export function isLevelCompleted(starsByLevel: StarsByLevel, levelIndex: number): boolean {
+  const stars = starsByLevel[levelIdFor(levelIndex)];
+  return typeof stars === 'number' && stars >= 1;
+}
+
+/**
+ * Level N unlocks when level N-1 was completed with >= 1 star.
+ * `level_001` is always open, so the chain never dead-ends.
+ */
+export function isLevelUnlocked(levelIndex: number, starsByLevel: StarsByLevel): boolean {
+  if (!Number.isFinite(levelIndex) || levelIndex < 1 || levelIndex > TOTAL_LEVELS) return false;
+  if (levelIndex === 1) return true;
+  return isLevelCompleted(starsByLevel, levelIndex - 1);
+}
+
+/** Index of the furthest unlocked level (always >= 1). */
+export function highestUnlockedLevel(starsByLevel: StarsByLevel): number {
+  let highest = 1;
+  for (let index = 2; index <= TOTAL_LEVELS; index += 1) {
+    if (!isLevelUnlocked(index, starsByLevel)) break;
+    highest = index;
+  }
+  return highest;
+}
+
+/** Every unlocked level id, in order. */
+export function listUnlockedLevels(starsByLevel: StarsByLevel): string[] {
+  const ids: string[] = [];
+  for (let index = 1; index <= TOTAL_LEVELS; index += 1) {
+    if (isLevelUnlocked(index, starsByLevel)) ids.push(levelIdFor(index));
+  }
+  return ids;
+}
+
+/** Total stars across the progression (capped per level at 3). */
+export function totalStarsEarned(starsByLevel: StarsByLevel): number {
+  let total = 0;
+  for (let index = 1; index <= TOTAL_LEVELS; index += 1) {
+    const stars = starsByLevel[levelIdFor(index)];
+    if (typeof stars === 'number' && Number.isFinite(stars)) {
+      total += Math.min(3, Math.max(0, Math.floor(stars)));
+    }
+  }
+  return total;
+}

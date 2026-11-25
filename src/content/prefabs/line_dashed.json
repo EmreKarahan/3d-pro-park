@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "line_dashed",
+  "type": "marker",
+  "label": "Kesikli Yol Çizgisi",
+  "primitive": "plane",
+  "size": [0.14, 0.02, 4.6],
+  "color": "#f5f7fa",
+  "placeholder": true,
+  "parts": [
+    { "primitive": "box", "size": [0.14, 0.02, 1.2], "color": "#f5f7fa", "position": [0, 0.02, -1.6] },
+    { "primitive": "box", "size": [0.14, 0.02, 1.2], "color": "#f5f7fa", "position": [0, 0.02, 0] },
+    { "primitive": "box", "size": [0.14, 0.02, 1.2], "color": "#f5f7fa", "position": [0, 0.02, 1.6] }
+  ]
+}

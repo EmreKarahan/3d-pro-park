@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "streetlamp",
+  "type": "decoration",
+  "label": "Sokak Lambası",
+  "primitive": "cylinder",
+  "size": [0.22, 3.4, 0.22],
+  "color": "#6b7280",
+  "placeholder": true,
+  "parts": [
+    { "primitive": "cylinder", "size": [0.22, 3.4, 0.22], "color": "#6b7280", "position": [0, 1.7, 0] },
+    { "primitive": "box", "size": [0.75, 0.18, 0.75], "color": "#ffe680", "position": [0, 3.5, 0] }
+  ]
+}

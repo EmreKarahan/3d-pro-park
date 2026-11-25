@@ -296,6 +296,10 @@ function readEnvironment(value: unknown, issues: string[]): Environment {
           ? groundRaw['color']
           : '#2f3640',
       textureId: readOptionalString(groundRaw?.['textureId']),
+      base:
+        groundRaw?.['base'] === 'grass' || groundRaw?.['base'] === 'asphalt'
+          ? groundRaw['base']
+          : undefined,
     },
     fog: typeof value['fog'] === 'boolean' ? value['fog'] : false,
     showGrid: typeof value['showGrid'] === 'boolean' ? value['showGrid'] : undefined,
@@ -390,11 +394,42 @@ function readObjective(value: unknown, issues: string[]): Objective {
       timeLimitSeconds: null,
     };
   }
-  return {
+  const objective: Objective = {
     type: readEnum(value['type'], 'objective.type', issues, ['parking'] as const, 'parking'),
     parkingSpot: readParkingSpot(value['parkingSpot'], issues),
     timeLimitSeconds: readOptionalNumber(value['timeLimitSeconds']),
   };
+
+  // Optional per-map difficulty overrides (absent keeps the engine defaults).
+  if (isFiniteNumber(value['posTolerance'])) {
+    objective.posTolerance = readNumber(
+      value['posTolerance'],
+      'objective.posTolerance',
+      issues,
+      1,
+      { min: 0.1 },
+    );
+  }
+  if (isFiniteNumber(value['angleToleranceDeg'])) {
+    objective.angleToleranceDeg = readNumber(
+      value['angleToleranceDeg'],
+      'objective.angleToleranceDeg',
+      issues,
+      25,
+      { min: 1, max: 90 },
+    );
+  }
+  if (isFiniteNumber(value['requiredSecondsInside'])) {
+    objective.requiredSecondsInside = readNumber(
+      value['requiredSecondsInside'],
+      'objective.requiredSecondsInside',
+      issues,
+      2,
+      { min: 0.1 },
+    );
+  }
+
+  return objective;
 }
 
 function readStarRules(value: unknown, issues: string[]): StarRules | null {

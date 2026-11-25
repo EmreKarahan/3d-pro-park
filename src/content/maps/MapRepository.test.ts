@@ -104,8 +104,45 @@ describe('MapRepository / validateMap', () => {
     const repository = new JsonMapRepository();
 
     const maps = await repository.listMaps();
+    const ids = maps.map((entry) => entry.id);
 
-    expect(maps.map((entry) => entry.id)).toEqual(['level_001', 'mall_lot_01']);
+    // 50 progression levels, then the bonus mall map.
+    expect(ids).toHaveLength(51);
+    expect(ids.slice(0, 50)).toEqual(
+      Array.from({ length: 50 }, (_value, index) => `level_${String(index + 1).padStart(3, '0')}`),
+    );
+    expect(ids[50]).toBe('mall_lot_01');
+    expect(maps[50]?.bonus).toBe(true);
+
+    const levelsOnly = await repository.listLevelMaps();
+    expect(levelsOnly).toHaveLength(50);
+    expect(levelsOnly.every((entry) => entry.bonus !== true)).toBe(true);
+  });
+
+  it('loads level_001 from the handcrafted JSON and level_050 from the generator', async () => {
+    const repository = new JsonMapRepository();
+
+    const bundled = await repository.getMap('level_001');
+    expect(bundled.name).toBe('Park Alıştırma');
+    expect(bundled.objective.parkingSpot.id).toBe('spot_03');
+
+    const generated = await repository.getMap('level_050');
+    expect(generated.id).toBe('level_050');
+    expect(generated.name).toBe('Bölüm 50');
+    // Difficulty overrides come from the generated config.
+    expect(generated.objective.angleToleranceDeg).toBeDefined();
+    expect(generated.objective.posTolerance).toBeDefined();
+    expect(generated.colliders.length).toBeGreaterThan(0);
+
+    // The bonus map still loads from its own JSON.
+    const bonus = await repository.getMap('mall_lot_01');
+    expect(bonus.objective.parkingSpot.id).toBe('spot_mall_01');
+    expect(bonus.environment.preset).toBe('dusk');
+
+    // Generated levels are procedurally built, not bundled: same id twice
+    // returns an identical, deterministic map.
+    const again = await repository.getMap('level_050');
+    expect(again).toEqual(generated);
   });
 
   it('exposes a different preset and collider count for mall_lot_01', async () => {

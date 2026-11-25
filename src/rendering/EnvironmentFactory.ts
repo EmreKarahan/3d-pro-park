@@ -126,8 +126,9 @@ export function buildEnvironment(environment: Environment): BuiltEnvironment {
 
   // --- ground ---------------------------------------------------------------
   const groundSize = environment.ground.size;
+  const isGrass = environment.ground.base === 'grass';
   const groundMaterial = new THREE.MeshStandardMaterial({
-    color: new THREE.Color(environment.ground.color),
+    color: new THREE.Color(isGrass ? '#3f6b32' : environment.ground.color),
     roughness: 0.95,
     metalness: 0,
   });
@@ -135,7 +136,7 @@ export function buildEnvironment(environment: Environment): BuiltEnvironment {
   ground.name = 'ground';
   ground.rotation.x = -Math.PI / 2;
   applyGroundTexture(ground, environment.ground.textureId);
-  if (!environment.ground.textureId || getGroundAsset(environment.ground.textureId)?.placeholder) {
+  if (!isGrass && (!environment.ground.textureId || getGroundAsset(environment.ground.textureId)?.placeholder)) {
     if (environment.groundNoise) applyAsphaltNoise(ground);
   }
   group.add(ground);

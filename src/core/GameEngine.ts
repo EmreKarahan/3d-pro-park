@@ -440,9 +440,12 @@ export class GameEngine {
       {
         spotPos: { x: spot.position[0], z: spot.position[2] },
         headingY: spot.rotationY,
-        posTolerance: Math.max(spot.size.width, spot.size.depth) * 0.45,
-        angleToleranceDeg: 25,
-        requiredSecondsInside: 2,
+        // Per-map difficulty when present; the Phase 6 defaults keep the
+        // handcrafted maps (level_001, mall_lot_01) behaving exactly as before.
+        posTolerance:
+          map.objective.posTolerance ?? Math.max(spot.size.width, spot.size.depth) * 0.45,
+        angleToleranceDeg: map.objective.angleToleranceDeg ?? 25,
+        requiredSecondsInside: map.objective.requiredSecondsInside ?? 2,
       },
       {
         levelId: map.id,

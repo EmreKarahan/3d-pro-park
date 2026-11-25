@@ -13,6 +13,19 @@ import { TouchInputAdapter } from './input/TouchInputAdapter';
  */
 const DEFAULT_LEVEL_ID = 'level_001';
 
+/**
+ * Level id from `?level=level_040` (phone testing convenience).
+ * The level-select UI belongs to Phase 7; this is just a dev entry point.
+ */
+function resolveLevelId(): string {
+  if (typeof window === 'undefined') return DEFAULT_LEVEL_ID;
+  const requested = new URLSearchParams(window.location.search).get('level');
+  if (!requested) return DEFAULT_LEVEL_ID;
+  if (/^level_\d{3}$/.test(requested) || requested === 'mall_lot_01') return requested;
+  console.warn(`[boot] unknown level "${requested}", falling back to ${DEFAULT_LEVEL_ID}`);
+  return DEFAULT_LEVEL_ID;
+}
+
 /** True for phones/tablets (and touch laptops), false for pure desktop. */
 function isTouchCapable(): boolean {
   if (typeof window === 'undefined') return false;
@@ -108,7 +121,9 @@ function boot(): void {
     if (statusEl) statusEl.textContent = 'Sahne yüklenemedi';
   });
 
-  void engine.loadLevel(DEFAULT_LEVEL_ID);
+  const startLevelId = resolveLevelId();
+  console.info(`[boot] loading level "${startLevelId}"`);
+  void engine.loadLevel(startLevelId);
 
   // Release the GL context when the page is discarded (iOS/Android webview).
   window.addEventListener(

@@ -1,6 +1,7 @@
 import type {
   Prefab,
   PrefabCollider,
+  PrefabPart,
   PrefabPrimitive,
   PrefabRegistry,
   PrefabRepository,
@@ -14,6 +15,12 @@ import parkingLine from './parking_line.json';
 import curb from './curb.json';
 import blockBuilding from './block_building.json';
 import blockWide from './block_wide.json';
+import tree from './tree.json';
+import streetlamp from './streetlamp.json';
+import curbRedWhite from './curb_redwhite.json';
+import grassPatch from './grass_patch.json';
+import lineDashed from './line_dashed.json';
+import fence from './fence.json';
 
 /**
  * Prefab loading/validation.
@@ -30,7 +37,7 @@ export class PrefabValidationError extends Error {
   }
 }
 
-const PRIMITIVES: readonly PrefabPrimitive[] = ['box', 'cylinder', 'plane'];
+const PRIMITIVES: readonly PrefabPrimitive[] = ['box', 'cylinder', 'plane', 'cone'];
 const TYPES: readonly PrefabType[] = ['vehicle', 'obstacle', 'decoration', 'marker'];
 
 const DEFAULT_PREFABS: readonly unknown[] = [
@@ -41,6 +48,12 @@ const DEFAULT_PREFABS: readonly unknown[] = [
   curb as unknown,
   blockBuilding as unknown,
   blockWide as unknown,
+  tree as unknown,
+  streetlamp as unknown,
+  curbRedWhite as unknown,
+  grassPatch as unknown,
+  lineDashed as unknown,
+  fence as unknown,
 ];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -116,6 +129,46 @@ export function validatePrefab(raw: unknown): Prefab {
 
   if (issues.length > 0) throw new PrefabValidationError(id || 'unknown', issues);
 
+  const rawParts = raw['parts'];
+  let parts: PrefabPart[] | undefined;
+  if (rawParts !== undefined) {
+    if (!Array.isArray(rawParts) || rawParts.length === 0) {
+      throw new PrefabValidationError(id || 'unknown', ['parts: expected non-empty array']);
+    }
+    const partIssues: string[] = [];
+    parts = rawParts.map((entry, index) => {
+      const path = `parts[${index}]`;
+      if (!isRecord(entry)) {
+        partIssues.push(`${path}: expected object`);
+        return { primitive: 'box' as PrefabPrimitive, size: [1, 1, 1] as Vec3Tuple, color: '#ffffff', position: [0, 0, 0] as Vec3Tuple };
+      }
+      const partPrimitive = entry['primitive'];
+      if (typeof partPrimitive !== 'string' || !(PRIMITIVES as readonly string[]).includes(partPrimitive)) {
+        partIssues.push(`${path}.primitive: expected one of [${PRIMITIVES.join(', ')}]`);
+      }
+      const partColor = entry['color'];
+      if (typeof partColor !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(partColor)) {
+        partIssues.push(`${path}.color: expected #rrggbb`);
+      }
+      const partPosition = entry['position'];
+      if (
+        !Array.isArray(partPosition) ||
+        partPosition.length !== 3 ||
+        !partPosition.every((value) => isFiniteNumber(value))
+      ) {
+        partIssues.push(`${path}.position: expected [x, y, z]`);
+      }
+      return {
+        primitive: (partPrimitive as PrefabPrimitive) ?? 'box',
+        size: readVec3(entry['size'], partIssues),
+        color: (partColor as string) ?? '#ffffff',
+        position: (Array.isArray(partPosition) ? partPosition : [0, 0, 0]) as Vec3Tuple,
+        rotationY: isFiniteNumber(entry['rotationY']) ? entry['rotationY'] : undefined,
+      };
+    });
+    if (partIssues.length > 0) throw new PrefabValidationError(id || 'unknown', partIssues);
+  }
+
   return {
     schemaVersion: 1,
     id,
@@ -126,6 +179,7 @@ export function validatePrefab(raw: unknown): Prefab {
     color: color as string,
     collider,
     placeholder: raw['placeholder'] as boolean,
+    parts,
   };
 }
 

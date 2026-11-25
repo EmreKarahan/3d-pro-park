@@ -144,6 +144,58 @@ export const ASSET_MANIFEST: AssetManifest = Object.freeze<AssetManifest>({
         size: [1.9, 1.4, 4.3],
       },
     },
+
+    /** Parked pickup (colour variety for generated levels). */
+    prop_parked_pickup: {
+      path: '/assets/models/cars/FREE_PICKUP_TARP_01.glb',
+      format: 'glb',
+      scale: 1,
+      placeholder: false,
+      collider: {
+        type: 'box',
+        centerOffset: [0, 0.8, 0],
+        size: [2, 1.6, 4.6],
+      },
+    },
+
+    /** Parked truck (colour variety for generated levels). */
+    prop_parked_truck: {
+      path: '/assets/models/cars/FREE_TRUCK_01.glb',
+      format: 'glb',
+      scale: 1,
+      placeholder: false,
+      collider: {
+        type: 'box',
+        centerOffset: [0, 0.9, 0],
+        size: [2.1, 1.8, 5],
+      },
+    },
+
+    /** Parked 4-door SUV (colour variety for generated levels). */
+    prop_parked_suv4: {
+      path: '/assets/models/cars/SUV_4DOOR_01.glb',
+      format: 'glb',
+      scale: 1,
+      placeholder: false,
+      collider: {
+        type: 'box',
+        centerOffset: [0, 0.8, 0],
+        size: [1.95, 1.6, 4.5],
+      },
+    },
+
+    /** Parked compact car (colour variety for generated levels). */
+    prop_parked_compact: {
+      path: '/assets/models/cars/FREE_CAR_01.glb',
+      format: 'glb',
+      scale: 1,
+      placeholder: false,
+      collider: {
+        type: 'box',
+        centerOffset: [0, 0.7, 0],
+        size: [1.9, 1.4, 4.3],
+      },
+    },
   },
   ground: {
     // No ground texture shipped yet: solid color + grid is the expected fallback.

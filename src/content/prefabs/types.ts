@@ -7,13 +7,25 @@
 
 import type { ColliderShape, Vec3Tuple } from '../maps/types';
 
-export type PrefabPrimitive = 'box' | 'cylinder' | 'plane';
+export type PrefabPrimitive = 'box' | 'cylinder' | 'plane' | 'cone';
 export type PrefabType = 'vehicle' | 'obstacle' | 'decoration' | 'marker';
 
 export interface PrefabCollider {
   shape: ColliderShape;
   /** Full extents `[width, height, depth]`. */
   size: Vec3Tuple;
+}
+
+/**
+ * One primitive inside a multi-part prefab (tree, lamp, dashed line, ...).
+ * Offsets are relative to the prefab origin, in meters.
+ */
+export interface PrefabPart {
+  primitive: PrefabPrimitive;
+  size: Vec3Tuple;
+  color: string;
+  position: Vec3Tuple;
+  rotationY?: number;
 }
 
 export interface Prefab {
@@ -30,6 +42,11 @@ export interface Prefab {
   collider?: PrefabCollider;
   /** `true` = primitive stand-in for a future model/asset. */
   placeholder: boolean;
+  /**
+   * Optional multi-part description. When present, `MapBuilder` renders these
+   * parts instead of the single `primitive`/`size`/`color` shape.
+   */
+  parts?: PrefabPart[];
 }
 
 /** Fast lookup used by MapBuilder (id -> prefab). */

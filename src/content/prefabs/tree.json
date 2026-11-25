@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "tree",
+  "type": "decoration",
+  "label": "Ağaç",
+  "primitive": "cylinder",
+  "size": [0.35, 1.2, 0.35],
+  "color": "#6b4a2f",
+  "placeholder": true,
+  "parts": [
+    { "primitive": "cylinder", "size": [0.35, 1.2, 0.35], "color": "#6b4a2f", "position": [0, 0.6, 0] },
+    { "primitive": "cone", "size": [2.4, 2.8, 2.4], "color": "#2f7d32", "position": [0, 2.4, 0] },
+    { "primitive": "cone", "size": [1.8, 2.1, 1.8], "color": "#3f9a44", "position": [0, 3.5, 0] }
+  ]
+}

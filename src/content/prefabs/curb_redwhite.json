@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "curb_redwhite",
+  "type": "obstacle",
+  "label": "Kırmızı-Beyaz Kaldırım",
+  "primitive": "box",
+  "size": [12, 0.5, 1.2],
+  "color": "#e23b3b",
+  "collider": { "shape": "box", "size": [12, 0.5, 1.2] },
+  "placeholder": true,
+  "parts": [
+    { "primitive": "box", "size": [2, 0.5, 1.2], "color": "#e23b3b", "position": [-5, 0.25, 0] },
+    { "primitive": "box", "size": [2, 0.5, 1.2], "color": "#f2f4f7", "position": [-3, 0.25, 0] },
+    { "primitive": "box", "size": [2, 0.5, 1.2], "color": "#e23b3b", "position": [-1, 0.25, 0] },
+    { "primitive": "box", "size": [2, 0.5, 1.2], "color": "#f2f4f7", "position": [1, 0.25, 0] },
+    { "primitive": "box", "size": [2, 0.5, 1.2], "color": "#e23b3b", "position": [3, 0.25, 0] },
+    { "primitive": "box", "size": [2, 0.5, 1.2], "color": "#f2f4f7", "position": [5, 0.25, 0] }
+  ]
+}

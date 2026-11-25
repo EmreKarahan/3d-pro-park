@@ -168,13 +168,44 @@ export class MapBuilder {
   }
 
   private createPrefabMesh(prefab: Prefab): THREE.Object3D {
-    const [width, height, depth] = prefab.size;
+    // Multi-part prefabs (tree, lamp, dashed line, red/white curb, ...).
+    if (prefab.parts && prefab.parts.length > 0) {
+      const group = new THREE.Group();
+      group.name = `prefab:${prefab.id}:parts`;
+      for (const [index, part] of prefab.parts.entries()) {
+        const mesh = this.createPrimitive(
+          part.primitive,
+          part.size,
+          part.color,
+          `prefab:${prefab.id}:part-${index}`,
+        );
+        mesh.position.x = part.position[0];
+        // Parts are authored relative to their own base; the wrapper decides Y.
+        mesh.position.y += part.position[1];
+        mesh.position.z = part.position[2];
+        if (part.rotationY) mesh.rotation.y += part.rotationY;
+        group.add(mesh);
+      }
+      return group;
+    }
 
-    if (prefab.primitive === 'plane') {
+    return this.createPrimitive(prefab.primitive, prefab.size, prefab.color, `prefab:${prefab.id}`);
+  }
+
+  /** Single primitive mesh (box / cylinder / plane / cone). */
+  private createPrimitive(
+    primitive: Prefab['primitive'],
+    size: [number, number, number],
+    color: string,
+    name: string,
+  ): THREE.Mesh {
+    const [width, height, depth] = size;
+
+    if (primitive === 'plane') {
       const mesh = new THREE.Mesh(
         new THREE.PlaneGeometry(Math.max(0.01, width), Math.max(0.01, depth)),
         new THREE.MeshBasicMaterial({
-          color: new THREE.Color(prefab.color),
+          color: new THREE.Color(color),
           side: THREE.DoubleSide,
           transparent: true,
           opacity: 0.85,
@@ -183,17 +214,29 @@ export class MapBuilder {
       );
       mesh.rotation.x = -Math.PI / 2;
       mesh.position.y = 0.02;
-      mesh.name = `prefab:${prefab.id}:plane`;
+      mesh.name = `${name}:plane`;
       return mesh;
     }
 
     const material = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(prefab.color),
+      color: new THREE.Color(color),
       roughness: 0.75,
       metalness: 0.1,
     });
 
-    if (prefab.primitive === 'cylinder') {
+    if (primitive === 'cone') {
+      const radius = Math.max(0.05, width / 2);
+      const coneHeight = Math.max(0.05, height);
+      const mesh = new THREE.Mesh(
+        new THREE.ConeGeometry(radius, coneHeight, 8),
+        material,
+      );
+      mesh.position.y = coneHeight / 2;
+      mesh.name = `${name}:cone`;
+      return mesh;
+    }
+
+    if (primitive === 'cylinder') {
       const radius = Math.max(0.05, width / 2);
       const cylinderHeight = Math.max(0.05, height);
       const mesh = new THREE.Mesh(
@@ -201,7 +244,7 @@ export class MapBuilder {
         material,
       );
       mesh.position.y = cylinderHeight / 2;
-      mesh.name = `prefab:${prefab.id}:cylinder`;
+      mesh.name = `${name}:cylinder`;
       return mesh;
     }
 
@@ -210,7 +253,7 @@ export class MapBuilder {
       material,
     );
     mesh.position.y = height / 2;
-    mesh.name = `prefab:${prefab.id}:box`;
+    mesh.name = `${name}:box`;
     return mesh;
   }
 

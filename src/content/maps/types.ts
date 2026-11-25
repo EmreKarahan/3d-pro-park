@@ -22,6 +22,11 @@ export interface GroundConfig {
   color: string;
   /** Optional texture id resolved through the texture manifest. */
   textureId?: string;
+  /**
+   * Ground base look. `asphalt` (default) keeps the current behaviour;
+   * `grass` tints the base green and lets asphalt patches sit on top.
+   */
+  base?: 'asphalt' | 'grass';
 }
 
 export interface Environment {
@@ -92,6 +97,15 @@ export interface Objective {
   parkingSpot: ParkingSpot;
   /** `null` = no time limit. */
   timeLimitSeconds: number | null;
+  /**
+   * Optional difficulty override for the parking tolerance. Absent = the
+   * engine default (derived from the spot size) so older maps are unchanged.
+   */
+  posTolerance?: number;
+  /** Max heading error in degrees. Absent = engine default (25). */
+  angleToleranceDeg?: number;
+  /** Seconds that must be held inside the spot. Absent = engine default (2). */
+  requiredSecondsInside?: number;
 }
 
 export interface StarRules {
@@ -136,6 +150,8 @@ export interface MapIndexEntry {
   file: string;
   name: string;
   order: number;
+  /** `true` = extra map outside the 1..50 progression (e.g. mall_lot_01). */
+  bonus?: boolean;
 }
 
 export interface MapIndex {
