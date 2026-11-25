@@ -32,6 +32,16 @@ export interface Environment {
   ground: GroundConfig;
   /** Extra distance fog on top of the weather defaults. */
   fog: boolean;
+  /**
+   * Debug grid helper. Default `true` (backwards compatible). Real levels set
+   * `false` and rely on painted parking lines instead.
+   */
+  showGrid?: boolean;
+  /**
+   * Subtle procedural asphalt grain on the ground (CanvasTexture, render only).
+   * Default `false`. Never fails: falls back to the solid color.
+   */
+  groundNoise?: boolean;
 }
 
 /**
@@ -62,6 +72,12 @@ export interface Prop {
   scale: Vec3Tuple;
   /** Optional link to an explicit collider; otherwise derived from the prefab. */
   colliderId?: string;
+  /**
+   * Optional asset-manifest prop key (`ASSET_MANIFEST.props.<assetId>`).
+   * When present and not a placeholder, `MapBuilder.buildAsync` loads the real
+   * GLB and falls back to the prefab primitive on any failure.
+   */
+  assetId?: string;
 }
 
 export interface ParkingSpot {

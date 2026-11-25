@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "block_wide",
+  "type": "obstacle",
+  "label": "Geniş Bina Bloğu",
+  "primitive": "box",
+  "size": [6, 4, 2.5],
+  "color": "#74808f",
+  "collider": { "shape": "box", "size": [6, 4, 2.5] },
+  "placeholder": true
+}

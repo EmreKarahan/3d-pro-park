@@ -135,22 +135,27 @@ export function buildEnvironment(environment: Environment): BuiltEnvironment {
   ground.name = 'ground';
   ground.rotation.x = -Math.PI / 2;
   applyGroundTexture(ground, environment.ground.textureId);
+  if (!environment.ground.textureId || getGroundAsset(environment.ground.textureId)?.placeholder) {
+    if (environment.groundNoise) applyAsphaltNoise(ground);
+  }
   group.add(ground);
 
-  // --- grid ---------------------------------------------------------------
-  const grid = new THREE.GridHelper(
-    groundSize,
-    environment.ground.gridDivisions,
-    0x3d4a5c,
-    0x2a333f,
-  );
-  grid.name = 'grid';
-  grid.position.y = 0.01;
-  const gridMaterial = grid.material as THREE.Material;
-  gridMaterial.transparent = true;
-  gridMaterial.opacity = 0.5;
-  gridMaterial.depthWrite = false;
-  group.add(grid);
+  // --- grid (debug helper; real levels disable it and use painted lines) ----
+  if (environment.showGrid !== false) {
+    const grid = new THREE.GridHelper(
+      groundSize,
+      environment.ground.gridDivisions,
+      0x3d4a5c,
+      0x2a333f,
+    );
+    grid.name = 'grid';
+    grid.position.y = 0.01;
+    const gridMaterial = grid.material as THREE.Material;
+    gridMaterial.transparent = true;
+    gridMaterial.opacity = 0.5;
+    gridMaterial.depthWrite = false;
+    group.add(grid);
+  }
 
   return {
     group,
@@ -199,5 +204,54 @@ function applyGroundTexture(mesh: THREE.Mesh, textureId: string | undefined): vo
     material.needsUpdate = true;
   } catch (error) {
     console.warn(`[environment] ground texture "${textureId}" could not be applied`, error);
+  }
+}
+
+/**
+ * Subtle procedural asphalt grain drawn into a CanvasTexture.
+ *
+ * Render-only decoration: in a headless/node context (no `document`) it simply
+ * returns, and any exception is swallowed — the solid ground color stays.
+ */
+function applyAsphaltNoise(mesh: THREE.Mesh): void {
+  if (typeof document === 'undefined') return;
+
+  try {
+    const size = 128;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const context = canvas.getContext('2d');
+    if (!context) return;
+
+    context.fillStyle = '#ffffff';
+    context.fillRect(0, 0, size, size);
+
+    // Deterministic grain: no Math.random so the look is stable across reloads.
+    let seed = 1337;
+    const next = (): number => {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647;
+    };
+
+    for (let i = 0; i < 2600; i += 1) {
+      const shade = 150 + Math.floor(next() * 90);
+      context.fillStyle = `rgba(${shade}, ${shade}, ${shade}, 0.5)`;
+      context.fillRect(next() * size, next() * size, 1.6, 1.6);
+    }
+
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.wrapS = THREE.RepeatWrapping;
+    texture.wrapT = THREE.RepeatWrapping;
+    texture.repeat.set(28, 28);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = 4;
+
+    const material = mesh.material as THREE.MeshStandardMaterial;
+    material.map = texture;
+    material.color.multiplyScalar(1.9); // compensate the light grey grain
+    material.needsUpdate = true;
+  } catch (error) {
+    console.warn('[environment] asphalt noise texture failed, using solid color', error);
   }
 }

@@ -27,6 +27,12 @@ export interface VehicleAssetEntry {
   format: AssetFormat;
   /** Uniform scale applied to the loaded model. */
   scale: number;
+  /**
+   * Extra yaw (radians) applied to the loaded model inside the vehicle root.
+   * `VehicleController` forward is -Z; export packs that author the model
+   * facing +Z need `Math.PI` here. Does not touch pivot or geometry.
+   */
+  modelRotationY: number;
   /** `true` = no real file yet; build from primitives instead. */
   placeholder: boolean;
   collider: AssetColliderSpec;
@@ -82,6 +88,8 @@ export const ASSET_MANIFEST: AssetManifest = Object.freeze<AssetManifest>({
       path: '/assets/models/cars/SPORT_CAR_01.glb',
       format: 'glb',
       scale: 1,
+      // GLB authors this model facing +Z; the controller drives toward -Z.
+      modelRotationY: Math.PI,
       placeholder: false,
       collider: {
         type: 'box',
@@ -104,6 +112,8 @@ export const ASSET_MANIFEST: AssetManifest = Object.freeze<AssetManifest>({
       path: '/assets/models/cars/FREE_CAR_01.glb',
       format: 'glb',
       scale: 1,
+      // Same asset pack/export pipeline as the hero car: authored facing +Z.
+      modelRotationY: Math.PI,
       placeholder: false,
       collider: {
         type: 'box',

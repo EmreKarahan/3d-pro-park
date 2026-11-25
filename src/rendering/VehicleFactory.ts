@@ -120,6 +120,8 @@ export class VehicleFactory {
 
     model.name = `vehicle:${def.id}`;
     model.scale.setScalar(entry.scale);
+    // Align the model's authored forward axis with the controller's -Z forward.
+    if (entry.modelRotationY) model.rotation.y += entry.modelRotationY;
 
     const materials = applySkin(model, entry.skinTargets, this.skin);
 

@@ -298,6 +298,8 @@ function readEnvironment(value: unknown, issues: string[]): Environment {
       textureId: readOptionalString(groundRaw?.['textureId']),
     },
     fog: typeof value['fog'] === 'boolean' ? value['fog'] : false,
+    showGrid: typeof value['showGrid'] === 'boolean' ? value['showGrid'] : undefined,
+    groundNoise: typeof value['groundNoise'] === 'boolean' ? value['groundNoise'] : false,
   };
 }
 
@@ -354,6 +356,7 @@ function readProps(value: unknown, issues: string[]): Prop[] {
       rotationY: readNumber(entry['rotationY'], `${path}.rotationY`, issues, 0),
       scale: readPositiveVec3(entry['scale'], `${path}.scale`, issues, [1, 1, 1]),
       colliderId: readOptionalString(entry['colliderId']),
+      assetId: readOptionalString(entry['assetId']),
     });
   });
   return props;

@@ -20,7 +20,15 @@ export interface MapBuilderOptions {
    * `false` when the caller adds its own vehicle (Phase 6 VehicleFactory).
    */
   createPlayer?: boolean;
+  /**
+   * Async GLB prop resolver used by `buildAsync()`. Returns `null` to keep the
+   * primitive prefab (never throws; implementations must degrade gracefully).
+   */
+  propLoader?: PropLoader;
 }
+
+/** Resolves an optional real model for a prop; `null` = use the prefab. */
+export type PropLoader = (prop: Prop) => Promise<THREE.Object3D | null>;
 
 export interface BuiltMap {
   /** Root object added under `SceneManager.worldRoot`. */
@@ -59,11 +67,13 @@ export class MapBuilder {
   private readonly prefabs: PrefabRegistry;
   private readonly debugColliders: boolean;
   private readonly createPlayer: boolean;
+  private readonly propLoader: PropLoader | undefined;
 
   constructor(options: MapBuilderOptions = {}) {
     this.prefabs = options.prefabs ?? new Map<string, Prefab>();
     this.debugColliders = options.debugColliders ?? false;
     this.createPlayer = options.createPlayer ?? true;
+    this.propLoader = options.propLoader;
   }
 
   build(map: GameMap): BuiltMap {
@@ -93,6 +103,46 @@ export class MapBuilder {
       parkingSpot: map.objective.parkingSpot,
       dispose: () => disposeMap(group),
     };
+  }
+
+  /**
+   * Same as `build()` but swaps props that declare an `assetId` for their real
+   * GLB via `propLoader`. Any failure keeps the primitive prefab (no throw).
+   */
+  async buildAsync(map: GameMap): Promise<BuiltMap> {
+    const built = this.build(map);
+    if (!this.propLoader) return built;
+
+    const loadable = map.props.filter((prop) => prop.assetId !== undefined);
+    if (loadable.length === 0) return built;
+
+    const wrappers = new Map<string, THREE.Object3D>();
+    built.group.traverse((object) => {
+      if (object.name.startsWith('prop:')) wrappers.set(object.name.slice('prop:'.length), object);
+    });
+
+    for (const prop of loadable) {
+      const wrapper = wrappers.get(prop.id);
+      if (!wrapper) continue;
+
+      let model: THREE.Object3D | null = null;
+      try {
+        model = await this.propLoader(prop);
+      } catch (error) {
+        console.warn(`[mapbuilder] prop loader failed for "${prop.id}", keeping prefab`, error);
+        model = null;
+      }
+      if (!model) continue;
+
+      // Replace the primitive child, keeping the prop transform on the wrapper.
+      for (const child of [...wrapper.children]) {
+        wrapper.remove(child);
+        disposeObjectTree(child);
+      }
+      wrapper.add(model);
+    }
+
+    return built;
   }
 
   // --- props ---------------------------------------------------------------

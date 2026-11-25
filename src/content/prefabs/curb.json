@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "curb",
+  "type": "obstacle",
+  "label": "Kaldırım",
+  "primitive": "box",
+  "size": [12, 0.5, 1.2],
+  "color": "#cfcfcf",
+  "collider": { "shape": "box", "size": [12, 0.5, 1.2] },
+  "placeholder": true
+}

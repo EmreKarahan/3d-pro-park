@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "block_building",
+  "type": "obstacle",
+  "label": "Bina Bloğu",
+  "primitive": "box",
+  "size": [3, 4, 3],
+  "color": "#6b7280",
+  "collider": { "shape": "box", "size": [3, 4, 3] },
+  "placeholder": true
+}

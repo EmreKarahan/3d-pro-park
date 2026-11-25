@@ -11,6 +11,9 @@ import parkedSedan from './parked_sedan.json';
 import pillar from './pillar.json';
 import barrier from './barrier.json';
 import parkingLine from './parking_line.json';
+import curb from './curb.json';
+import blockBuilding from './block_building.json';
+import blockWide from './block_wide.json';
 
 /**
  * Prefab loading/validation.
@@ -35,6 +38,9 @@ const DEFAULT_PREFABS: readonly unknown[] = [
   pillar as unknown,
   barrier as unknown,
   parkingLine as unknown,
+  curb as unknown,
+  blockBuilding as unknown,
+  blockWide as unknown,
 ];
 
 function isRecord(value: unknown): value is Record<string, unknown> {

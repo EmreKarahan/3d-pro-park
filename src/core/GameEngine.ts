@@ -21,6 +21,7 @@ import {
   type VehicleCameraConfig,
 } from '../rendering/VehicleCameraController';
 import { MapBuilder } from '../rendering/MapBuilder';
+import { PropFactory } from '../rendering/PropFactory';
 import { buildEnvironment } from '../rendering/EnvironmentFactory';
 import { VehicleFactory, type CreatedVehicle } from '../rendering/VehicleFactory';
 import type { MapRepository } from '../content/maps/MapRepository';
@@ -118,6 +119,7 @@ export class GameEngine {
   private readonly prefabRepository: PrefabRepository;
   private readonly vehicleRepository: VehicleRepository;
   private readonly vehicleFactory: VehicleFactory;
+  private readonly propFactory: PropFactory;
   private readonly input: InputManager;
   private readonly cameraOverrides: Partial<VehicleCameraConfig> | undefined;
   private readonly vehicleId: string;
@@ -136,6 +138,7 @@ export class GameEngine {
     this.prefabRepository = options.prefabRepository ?? new JsonPrefabRepository();
     this.vehicleRepository = options.vehicleRepository ?? new JsonVehicleRepository();
     this.vehicleFactory = options.vehicleFactory ?? new VehicleFactory();
+    this.propFactory = new PropFactory();
     this.input = options.inputManager ?? new InputManager();
     this.cameraOverrides = options.cameraConfig;
     this.vehicleId = options.vehicleId ?? DEFAULT_VEHICLE_ID;
@@ -343,8 +346,12 @@ export class GameEngine {
     ]);
     const def = vehicleDef ?? (await this.fallbackVehicleDef());
 
-    const builder = new MapBuilder({ prefabs: prefabList, createPlayer: false });
-    const built = builder.build(map);
+    const builder = new MapBuilder({
+      prefabs: prefabList,
+      createPlayer: false,
+      propLoader: (prop) => this.propFactory.create(prop),
+    });
+    const built = await builder.buildAsync(map);
 
     const vehicle = await this.vehicleFactory.createVehicle(
       def,
