@@ -2,6 +2,8 @@ import { GameEngine } from './core/GameEngine';
 import { APP_CONFIG } from './config/appConfig';
 import { KeyboardInputAdapter } from './input/KeyboardInputAdapter';
 import { TouchInputAdapter } from './input/TouchInputAdapter';
+import { LEVEL_COUNT } from './content/maps/MapGenerator';
+import { levelIdFor } from './progression/UnlockManager';
 
 /**
  * Phase 6 boot: JSON map + prefab content + the player vehicle (real GLB when
@@ -10,8 +12,13 @@ import { TouchInputAdapter } from './input/TouchInputAdapter';
  *
  * Input: touch controls on touch devices (mobile-first), keyboard on desktop.
  * Both adapters are merged by `InputManager`, so a hybrid device can use either.
+ *
+ * Progression: finishing a level advances to the next one (auto after
+ * `ADVANCE_DELAY_MS`, or instantly on tap/press). The full level-select screen
+ * with stars and lock icons belongs to Phase 7.
  */
 const DEFAULT_LEVEL_ID = 'level_001';
+const ADVANCE_DELAY_MS = 1800;
 
 /**
  * Level id from `?level=level_040` (phone testing convenience).
@@ -26,7 +33,27 @@ function resolveLevelId(): string {
   return DEFAULT_LEVEL_ID;
 }
 
-/** True for phones/tablets (and touch laptops), false for pure desktop. */
+/** `level_007` -> 7, anything else -> null. */
+function levelIndexFromId(mapId: string): number | null {
+  const match = /^level_(\d{3})$/.exec(mapId);
+  if (!match) return null;
+  const value = Number(match[1]);
+  return Number.isFinite(value) ? value : null;
+}
+
+/**
+ * Touch overlay is created on every device (mouse works through Pointer
+ * Events, so it doubles as a desktop test surface). `?touch=0` hides it.
+ */
+function wantsTouchOverlay(): boolean {
+  if (typeof window === 'undefined') return false;
+  const requested = new URLSearchParams(window.location.search).get('touch');
+  if (requested === '0') return false;
+  if (requested === '1') return true;
+  return true;
+}
+
+/** Exposed only for logging: whether the device reports a coarse pointer. */
 function isTouchCapable(): boolean {
   if (typeof window === 'undefined') return false;
   const coarsePointer =
@@ -38,26 +65,39 @@ function isTouchCapable(): boolean {
 }
 
 /**
- * Temporary crash banner (Phase 6.6). The persistent modal / HUD belongs to
- * Phase 7 — this is a lightweight, auto-hiding DOM node only.
+ * Temporary banners (Phase 6.6 / 6.7). The persistent HUD, "ÇARPTIN" modal and
+ * level-select screen belong to Phase 7 — these are lightweight DOM nodes.
  */
 const CRASH_WARNING_ID = 'crash-warning';
 const CRASH_WARNING_MS = 1200;
+const LEVEL_BANNER_ID = 'level-banner';
 let crashTimer: number | null = null;
+let advanceTimer: number | null = null;
 
-function showCrashWarning(): void {
-  const uiRoot = document.getElementById('ui-root') ?? document.getElementById('app');
-  if (!uiRoot) return;
+function uiRootElement(): HTMLElement | null {
+  return document.getElementById('ui-root') ?? document.getElementById('app');
+}
 
-  let banner = document.getElementById(CRASH_WARNING_ID);
+function ensureBanner(id: string, role: 'alert' | 'status', className: string): HTMLElement | null {
+  const root = uiRootElement();
+  if (!root) return null;
+
+  let banner = document.getElementById(id);
   if (!banner) {
     banner = document.createElement('div');
-    banner.id = CRASH_WARNING_ID;
-    banner.setAttribute('role', 'alert');
-    banner.textContent = 'ÇARPTIN!';
-    uiRoot.appendChild(banner);
+    banner.id = id;
+    banner.className = className;
+    banner.setAttribute('role', role);
+    root.appendChild(banner);
   }
+  return banner;
+}
 
+function showCrashWarning(): void {
+  const banner = ensureBanner(CRASH_WARNING_ID, 'alert', 'game-banner game-banner--error');
+  if (!banner) return;
+
+  banner.textContent = 'ÇARPTIN!';
   banner.style.display = 'block';
   if (crashTimer !== null) window.clearTimeout(crashTimer);
   crashTimer = window.setTimeout(() => {
@@ -65,6 +105,18 @@ function showCrashWarning(): void {
     const node = document.getElementById(CRASH_WARNING_ID);
     if (node) node.style.display = 'none';
   }, CRASH_WARNING_MS);
+}
+
+function showLevelBanner(text: string): void {
+  const banner = ensureBanner(LEVEL_BANNER_ID, 'status', 'game-banner game-banner--success');
+  if (!banner) return;
+  banner.textContent = text;
+  banner.style.display = 'block';
+}
+
+function hideLevelBanner(): void {
+  const node = document.getElementById(LEVEL_BANNER_ID);
+  if (node) node.style.display = 'none';
 }
 
 function boot(): void {
@@ -89,7 +141,7 @@ function boot(): void {
   const keyboard = new KeyboardInputAdapter();
   engine.inputManager.addAdapter(keyboard);
 
-  const touch = isTouchCapable()
+  const touch = wantsTouchOverlay()
     ? new TouchInputAdapter({
         // Overlay is positioned inside the fixed full-screen shell so it
         // respects safe-area insets on notched phones.
@@ -98,21 +150,90 @@ function boot(): void {
     : null;
   if (touch) engine.inputManager.addAdapter(touch);
 
-  console.info('[boot] input ready', { touch: touch !== null, keyboard: true });
+  console.info('[boot] input ready', {
+    touchOverlay: touch !== null,
+    touchDevice: isTouchCapable(),
+    keyboard: true,
+  });
+
+  // --- progression state ---------------------------------------------------
+  let currentLevelId = resolveLevelId();
+  let currentIndex = levelIndexFromId(currentLevelId) ?? 1;
+
+  const clearAdvance = (): void => {
+    if (advanceTimer !== null) {
+      window.clearTimeout(advanceTimer);
+      advanceTimer = null;
+    }
+  };
+
+  const updateStatus = (): void => {
+    if (!statusEl) return;
+    statusEl.textContent = `Bölüm ${currentIndex}/${LEVEL_COUNT}`;
+  };
+
+  /** Loads level `index`, clamped to the 1..50 progression. */
+  const goToLevel = (index: number): void => {
+    clearAdvance();
+    hideLevelBanner();
+    const clamped = Math.min(LEVEL_COUNT, Math.max(1, index));
+    currentIndex = clamped;
+    currentLevelId = levelIdFor(clamped);
+    updateStatus();
+    void engine.loadLevel(currentLevelId);
+  };
+
+  const advance = (): void => {
+    clearAdvance();
+    if (currentIndex >= LEVEL_COUNT) {
+      hideLevelBanner();
+      showLevelBanner('Tüm bölümler tamamlandı! 🎉');
+      if (statusEl) statusEl.textContent = `Bölüm ${LEVEL_COUNT}/${LEVEL_COUNT} · tamamlandı`;
+      return;
+    }
+    goToLevel(currentIndex + 1);
+  };
 
   engine.events.on('level:loaded', ({ levelId }) => {
+    const index = levelIndexFromId(levelId);
+    if (index !== null) {
+      currentIndex = index;
+      currentLevelId = levelId;
+    }
+    clearAdvance();
+    hideLevelBanner();
+    updateStatus();
     console.info(`[boot] level "${levelId}" loaded`, { colliders: engine.colliders.length });
   });
 
   engine.events.on('level:completed', (payload) => {
     console.info('[boot] level completed', payload);
-    if (statusEl) {
-      statusEl.textContent = `Park tamam! ${payload.stars} yıldız · ${(payload.timeMs / 1000).toFixed(1)}s`;
-    }
+    const seconds = (payload.timeMs / 1000).toFixed(1);
+    showLevelBanner(
+      `Bölüm ${currentIndex} tamam! ${payload.stars} yıldız · ${seconds}s — sıradaki bölüm yükleniyor…`,
+    );
+
+    clearAdvance();
+    advanceTimer = window.setTimeout(() => {
+      advanceTimer = null;
+      advance();
+    }, ADVANCE_DELAY_MS);
   });
+
+  // Tap / key press skips the wait. Both listeners are passive and one-shot
+  // per completion (they only act while a banner is visible).
+  const skipWait = (): void => {
+    const banner = document.getElementById(LEVEL_BANNER_ID);
+    if (!banner || banner.style.display === 'none') return;
+    advance();
+  };
+  window.addEventListener('pointerdown', skipWait);
+  window.addEventListener('keydown', skipWait);
 
   engine.events.on('level:failed', ({ reason }) => {
     console.info('[boot] level failed', { reason });
+    clearAdvance();
+    hideLevelBanner();
     showCrashWarning();
   });
 
@@ -121,14 +242,15 @@ function boot(): void {
     if (statusEl) statusEl.textContent = 'Sahne yüklenemedi';
   });
 
-  const startLevelId = resolveLevelId();
-  console.info(`[boot] loading level "${startLevelId}"`);
-  void engine.loadLevel(startLevelId);
+  updateStatus();
+  console.info(`[boot] loading level "${currentLevelId}"`);
+  void engine.loadLevel(currentLevelId);
 
   // Release the GL context when the page is discarded (iOS/Android webview).
   window.addEventListener(
     'pagehide',
     () => {
+      clearAdvance();
       touch?.dispose();
       keyboard.dispose();
       engine.dispose();
