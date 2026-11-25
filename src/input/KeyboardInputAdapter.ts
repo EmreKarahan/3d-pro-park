@@ -67,8 +67,10 @@ export class KeyboardInputAdapter implements InputAdapter {
     const brake = driveAllowed && this.hasAny(BRAKE_KEYS) ? 1 : 0;
 
     let steer = 0;
-    if (this.hasAny(LEFT_KEYS)) steer -= 1;
-    if (this.hasAny(RIGHT_KEYS)) steer += 1;
+    // VehicleController convention: +1 turns LEFT, -1 turns RIGHT
+    // (`heading += yawRate * dt`, forward = (-sin h, -cos h)).
+    if (this.hasAny(LEFT_KEYS)) steer += 1; // A / ArrowLeft
+    if (this.hasAny(RIGHT_KEYS)) steer -= 1; // D / ArrowRight
 
     return {
       throttle,

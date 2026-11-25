@@ -348,7 +348,9 @@ export class TouchInputAdapter implements InputAdapter {
 
   private onSteerMove = (event: PointerEvent): void => {
     if (this.steerPointerId === null || event.pointerId !== this.steerPointerId) return;
-    const raw = (event.clientX - this.steerStartX) / this.steerRangePx;
+    // Drag right = turn right. Negated because VehicleController uses
+    // +1 = left, -1 = right (`heading += yawRate * dt`).
+    const raw = -(event.clientX - this.steerStartX) / this.steerRangePx;
     this.steerValue = Math.abs(raw) < this.deadzone ? 0 : clampNumber(raw, -1, 1);
   };
 

@@ -24,6 +24,36 @@ function isTouchCapable(): boolean {
   return coarsePointer || touchPoints > 0 || hasTouchEvent;
 }
 
+/**
+ * Temporary crash banner (Phase 6.6). The persistent modal / HUD belongs to
+ * Phase 7 — this is a lightweight, auto-hiding DOM node only.
+ */
+const CRASH_WARNING_ID = 'crash-warning';
+const CRASH_WARNING_MS = 1200;
+let crashTimer: number | null = null;
+
+function showCrashWarning(): void {
+  const uiRoot = document.getElementById('ui-root') ?? document.getElementById('app');
+  if (!uiRoot) return;
+
+  let banner = document.getElementById(CRASH_WARNING_ID);
+  if (!banner) {
+    banner = document.createElement('div');
+    banner.id = CRASH_WARNING_ID;
+    banner.setAttribute('role', 'alert');
+    banner.textContent = 'ÇARPTIN!';
+    uiRoot.appendChild(banner);
+  }
+
+  banner.style.display = 'block';
+  if (crashTimer !== null) window.clearTimeout(crashTimer);
+  crashTimer = window.setTimeout(() => {
+    crashTimer = null;
+    const node = document.getElementById(CRASH_WARNING_ID);
+    if (node) node.style.display = 'none';
+  }, CRASH_WARNING_MS);
+}
+
 function boot(): void {
   const container = document.getElementById('game-container');
   const statusEl = document.getElementById('boot-status');
@@ -66,6 +96,11 @@ function boot(): void {
     if (statusEl) {
       statusEl.textContent = `Park tamam! ${payload.stars} yıldız · ${(payload.timeMs / 1000).toFixed(1)}s`;
     }
+  });
+
+  engine.events.on('level:failed', ({ reason }) => {
+    console.info('[boot] level failed', { reason });
+    showCrashWarning();
   });
 
   engine.events.on('level:load-failed', ({ levelId, message }) => {

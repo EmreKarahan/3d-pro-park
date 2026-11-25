@@ -91,11 +91,36 @@
       #boot-status:empty {
         display: none;
       }
+
+      /* UI layer (Phase 7 will own HUD/modals; 6.6 uses it for the crash toast). */
+      #ui-root {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        z-index: 60;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      #crash-warning {
+        display: none;
+        padding: 10px 22px;
+        border-radius: 12px;
+        background: rgba(180, 24, 24, 0.92);
+        border: 1px solid rgba(255, 255, 255, 0.45);
+        color: #fff;
+        font-size: 22px;
+        font-weight: 800;
+        letter-spacing: 0.06em;
+        text-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+      }
     </style>
   </head>
   <body>
     <div id="app">
       <div id="game-container" role="img" aria-label="3D park sahnesi"></div>
+      <div id="ui-root"></div>
       <p id="boot-status" role="status" aria-live="polite"></p>
     </div>
     <script type="module" src="/src/main.ts"></script>

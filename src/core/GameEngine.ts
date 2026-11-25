@@ -52,6 +52,7 @@ export type EngineEvents = {
   'level:loaded': { levelId: string };
   'level:load-failed': { levelId: string; message: string };
   'level:completed': LevelCompletedPayload;
+  'level:failed': { levelId: string; reason: 'collision' };
   'vehicle:collision': { colliderId: string; tag: string; penetration: number };
 };
 
@@ -96,6 +97,10 @@ interface GameplaySession {
   scoring: ScoringSystem;
   colliders: readonly Collider[];
   collisionCooldown: number;
+  /** Seconds left where contacts are ignored (spawn is never a false positive). */
+  graceRemaining: number;
+  /** Set once the level was failed so a restart is queued exactly once. */
+  failed: boolean;
 }
 
 /**
@@ -131,6 +136,10 @@ export class GameEngine {
   private started = false;
   private disposed = false;
   private simSeconds = 0;
+  /** Level id queued for a collision restart (handled between fixed steps). */
+  private pendingRestart: string | null = null;
+  /** Seconds after spawn during which contacts are ignored. */
+  private readonly spawnGraceSeconds = 0.6;
 
   constructor(options: GameEngineOptions) {
     this.container = options.container;
@@ -456,17 +465,21 @@ export class GameEngine {
       scoring,
       colliders,
       collisionCooldown: 0,
+      graceRemaining: this.spawnGraceSeconds,
+      failed: false,
     };
 
     const update = (dt: number, input: GameInputState): void => {
       if (!(dt > 0)) return;
       this.simSeconds += dt;
 
+      if (session.graceRemaining > 0) session.graceRemaining = Math.max(0, session.graceRemaining - dt);
+
       const state = controller.update(dt, input);
 
       // --- collision resolve ------------------------------------------------
       if (session.collisionCooldown > 0) session.collisionCooldown -= dt;
-      if (colliderCount > 0) {
+      if (colliderCount > 0 && session.graceRemaining <= 0) {
         const aabb = vehicleAABB(state.x, state.z, offsetY, size, state.heading);
         const result = testCollision(aabb, session.colliders);
         if (result.hit) {
@@ -482,6 +495,14 @@ export class GameEngine {
               tag: result.tag,
               penetration: result.minPenetration,
             });
+
+            // Game rule: the first solid contact ends the run — unless the
+            // level was already completed (winning beats crashing).
+            if (!objective.isCompleted && !session.failed) {
+              session.failed = true;
+              this.events.emit('level:failed', { levelId: map.id, reason: 'collision' });
+              this.pendingRestart = map.id;
+            }
           }
         }
       }
@@ -569,6 +590,18 @@ export class GameEngine {
   }
 
   private fixedUpdate(fixedDelta: number): void {
+    // A queued restart is handled between steps so we never dispose the level
+    // from inside its own update().
+    const restartId = this.pendingRestart;
+    if (restartId !== null) {
+      this.pendingRestart = null;
+      this.loop.stop();
+      void this.loadLevel(restartId).finally(() => {
+        if (!this.disposed && this.started) this.loop.start();
+      });
+      return;
+    }
+
     const level = this.level;
     if (!level) return;
 
