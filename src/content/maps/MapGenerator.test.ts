@@ -145,14 +145,77 @@ describe('MapGenerator', () => {
     const map = generateMap(levelConfigFor(30));
     const prefabIds = new Set(map.props.map((prop) => prop.prefabId));
 
+    // Asphalt lot + grass frame + regular parking furniture.
+    expect(prefabIds.has('lot_asphalt')).toBe(true);
+    expect(prefabIds.has('grass_patch')).toBe(true);
     expect(prefabIds.has('parking_line')).toBe(true);
+    expect(prefabIds.has('line_dashed')).toBe(true);
     expect(prefabIds.has('curb')).toBe(true);
+    expect(prefabIds.has('curb_redwhite')).toBe(true);
+    expect(prefabIds.has('fence')).toBe(true);
+    // Lane furniture + roadside decoration.
+    expect(prefabIds.has('traffic_cone')).toBe(true);
+    expect(prefabIds.has('sign')).toBe(true);
     expect(prefabIds.has('tree')).toBe(true);
     expect(prefabIds.has('streetlamp')).toBe(true);
-    expect(prefabIds.has('line_dashed')).toBe(true);
-    expect(prefabIds.has('grass_patch')).toBe(true);
-    expect(prefabIds.has('fence')).toBe(true);
-    expect(prefabIds.has('pillar')).toBe(true);
+    // Scattered pillars are gone: the layout is a regular lot now.
+    expect(prefabIds.has('pillar')).toBe(false);
+  });
+
+  it('renders one asphalt slab and a grass frame around it', () => {
+    for (const id of [2, 25, 50]) {
+      const map = generateMap(levelConfigFor(id));
+      const slab = map.props.find((prop) => prop.prefabId === 'lot_asphalt');
+
+      expect(slab).toBeDefined();
+      // The slab is a flat plane scaled to the drivable rectangle.
+      expect(slab?.scale[0]).toBeGreaterThan(10);
+      expect(slab?.scale[2]).toBeGreaterThan(10);
+      // Grass strips live outside the slab, never on top of it.
+      const grassStrips = map.props.filter((prop) => prop.prefabId === 'grass_patch');
+      expect(grassStrips).toHaveLength(4);
+      for (const strip of grassStrips) {
+        const outsideX = Math.abs(strip.position[0]) >= slab!.scale[0] / 2;
+        const outsideZ = Math.abs(strip.position[2]) >= slab!.scale[2] / 2;
+        expect(outsideX || outsideZ).toBe(true);
+      }
+      // The ground itself is grass; asphalt comes from the slab.
+      expect(map.environment.ground.base).toBe('grass');
+      expect(map.environment.showGrid).toBe(false);
+    }
+  });
+
+  it('lays out parking dividers at equal spacing', () => {
+    const map = generateMap(levelConfigFor(20));
+    // One side of the lane only (both sides share the same Z spacing).
+    const lines = map.props
+      .filter((prop) => prop.prefabId === 'parking_line' && prop.position[0] < 0)
+      .map((prop) => prop.position[2])
+      .sort((a, b) => a - b);
+
+    expect(lines.length).toBeGreaterThanOrEqual(3);
+    const gaps = lines.slice(1).map((z, index) => Number((z - lines[index]!).toFixed(3)));
+    const uniqueGaps = new Set(gaps);
+    // Every divider is one stall apart: a single, constant gap.
+    expect(uniqueGaps.size).toBe(1);
+    expect([...uniqueGaps][0]).toBeCloseTo(SLOT_WIDTH, 2);
+  });
+
+  it('parks exactly parkedCount cars in stalls, never on the target', () => {
+    for (const id of [2, 20, 35, 50]) {
+      const config = levelConfigFor(id);
+      const map = generateMap(config);
+      const parked = map.props.filter((prop) => prop.assetId !== undefined);
+      const spot = map.objective.parkingSpot;
+
+      expect(parked).toHaveLength(config.parkedCount);
+      for (const car of parked) {
+        const sameStall =
+          Math.abs(car.position[0] - spot.position[0]) < 0.5 &&
+          Math.abs(car.position[2] - spot.position[2]) < 0.5;
+        expect(sameStall).toBe(false);
+      }
+    }
   });
 
   it('assigns varied parked-car assets and colours later levels', () => {

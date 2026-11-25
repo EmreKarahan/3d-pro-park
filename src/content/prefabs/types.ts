@@ -47,6 +47,11 @@ export interface Prefab {
    * parts instead of the single `primitive`/`size`/`color` shape.
    */
   parts?: PrefabPart[];
+  /**
+   * Plane opacity (0..1). Defaults to 0.85; use 1 for opaque surfaces such as
+   * asphalt lot slabs.
+   */
+  opacity?: number;
 }
 
 /** Fast lookup used by MapBuilder (id -> prefab). */

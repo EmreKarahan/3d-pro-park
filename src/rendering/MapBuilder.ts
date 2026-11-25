@@ -178,6 +178,7 @@ export class MapBuilder {
           part.size,
           part.color,
           `prefab:${prefab.id}:part-${index}`,
+          undefined,
         );
         mesh.position.x = part.position[0];
         // Parts are authored relative to their own base; the wrapper decides Y.
@@ -189,7 +190,13 @@ export class MapBuilder {
       return group;
     }
 
-    return this.createPrimitive(prefab.primitive, prefab.size, prefab.color, `prefab:${prefab.id}`);
+    return this.createPrimitive(
+      prefab.primitive,
+      prefab.size,
+      prefab.color,
+      `prefab:${prefab.id}`,
+      prefab.opacity,
+    );
   }
 
   /** Single primitive mesh (box / cylinder / plane / cone). */
@@ -198,22 +205,25 @@ export class MapBuilder {
     size: [number, number, number],
     color: string,
     name: string,
+    prefabOpacity?: number,
   ): THREE.Mesh {
     const [width, height, depth] = size;
 
     if (primitive === 'plane') {
+      const opacity = prefabOpacity ?? 0.85;
       const mesh = new THREE.Mesh(
         new THREE.PlaneGeometry(Math.max(0.01, width), Math.max(0.01, depth)),
         new THREE.MeshBasicMaterial({
           color: new THREE.Color(color),
           side: THREE.DoubleSide,
-          transparent: true,
-          opacity: 0.85,
-          depthWrite: false,
+          transparent: opacity < 1,
+          opacity,
+          depthWrite: opacity >= 1,
         }),
       );
       mesh.rotation.x = -Math.PI / 2;
-      mesh.position.y = 0.02;
+      // Slightly higher than the paint lines so it never z-fights with them.
+      mesh.position.y = 0.015;
       mesh.name = `${name}:plane`;
       return mesh;
     }

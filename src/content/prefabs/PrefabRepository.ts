@@ -22,6 +22,8 @@ import grassPatch from './grass_patch.json';
 import lineDashed from './line_dashed.json';
 import fence from './fence.json';
 import trafficCone from './traffic_cone.json';
+import lotAsphalt from './lot_asphalt.json';
+import sign from './sign.json';
 
 /**
  * Prefab loading/validation.
@@ -56,6 +58,8 @@ const DEFAULT_PREFABS: readonly unknown[] = [
   lineDashed as unknown,
   fence as unknown,
   trafficCone as unknown,
+  lotAsphalt as unknown,
+  sign as unknown,
 ];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -182,6 +186,10 @@ export function validatePrefab(raw: unknown): Prefab {
     collider,
     placeholder: raw['placeholder'] as boolean,
     parts,
+    opacity:
+      isFiniteNumber(raw['opacity']) && raw['opacity'] >= 0 && raw['opacity'] <= 1
+        ? raw['opacity']
+        : undefined,
   };
 }
 

@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "lot_asphalt",
+  "type": "decoration",
+  "label": "Asfalt Sürüş Alanı",
+  "primitive": "plane",
+  "size": [1, 0.02, 1],
+  "color": "#2b2b2b",
+  "opacity": 1,
+  "placeholder": true
+}

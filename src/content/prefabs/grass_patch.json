@@ -4,7 +4,7 @@
   "type": "decoration",
   "label": "Çim Alan",
   "primitive": "plane",
-  "size": [9, 0.02, 9],
+  "size": [1, 0.02, 1],
   "color": "#4a7a3a",
   "placeholder": true
 }
