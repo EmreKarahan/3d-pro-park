@@ -133,11 +133,17 @@ export function highestUnlockedLevel(starsByLevel: StarsByLevel): number {
   return highest;
 }
 
-/** Every unlocked level id, in order. */
+/**
+ * Every unlocked level id, in order.
+ *
+ * The chain is sequential: the list stops at the first locked level, so a
+ * gap in progress (impossible in practice) can never leak later levels.
+ */
 export function listUnlockedLevels(starsByLevel: StarsByLevel): string[] {
   const ids: string[] = [];
   for (let index = 1; index <= TOTAL_LEVELS; index += 1) {
-    if (isLevelUnlocked(index, starsByLevel)) ids.push(levelIdFor(index));
+    if (!isLevelUnlocked(index, starsByLevel)) break;
+    ids.push(levelIdFor(index));
   }
   return ids;
 }
