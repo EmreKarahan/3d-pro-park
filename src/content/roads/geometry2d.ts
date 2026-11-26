@@ -1,0 +1,87 @@
+/**
+ * 2D collision math (ported verbatim from the reference game).
+ *
+ * Bodies are oriented boxes (OBB) plus a circle-vs-OBB test for cones. This is
+ * the ONLY collision path for road levels: 3D meshes/bounding boxes/raycasts
+ * are never used.
+ */
+
+export interface Vec2 {
+  x: number;
+  y: number;
+}
+
+/**
+ * Corners of a box centred at `(cx, cy)`.
+ * NOTE: expects the CENTER + full width/height, exactly like the reference.
+ */
+export function getCorners(cx: number, cy: number, w: number, h: number, angle: number): Vec2[] {
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const hw = w / 2;
+  const hh = h / 2;
+  return [
+    { x: cx + hw * cos - hh * sin, y: cy + hw * sin + hh * cos },
+    { x: cx - hw * cos - hh * sin, y: cy - hw * sin + hh * cos },
+    { x: cx - hw * cos + hh * sin, y: cy - hw * sin - hh * cos },
+    { x: cx + hw * cos + hh * sin, y: cy + hw * sin - hh * cos },
+  ];
+}
+
+/** Separating Axis Theorem for two convex quads. */
+export function checkOBBCollision(cornersA: Vec2[], cornersB: Vec2[]): boolean {
+  const polygons = [cornersA, cornersB];
+  for (let i = 0; i < polygons.length; i += 1) {
+    const polygon = polygons[i] as Vec2[];
+    for (let i1 = 0; i1 < polygon.length; i1 += 1) {
+      const i2 = (i1 + 1) % polygon.length;
+      const p1 = polygon[i1] as Vec2;
+      const p2 = polygon[i2] as Vec2;
+      const normalX = p2.y - p1.y;
+      const normalY = p1.x - p2.x;
+
+      let minA = Infinity;
+      let maxA = -Infinity;
+      for (const p of cornersA) {
+        const projected = normalX * p.x + normalY * p.y;
+        if (projected < minA) minA = projected;
+        if (projected > maxA) maxA = projected;
+      }
+
+      let minB = Infinity;
+      let maxB = -Infinity;
+      for (const p of cornersB) {
+        const projected = normalX * p.x + normalY * p.y;
+        if (projected < minB) minB = projected;
+        if (projected > maxB) maxB = projected;
+      }
+
+      if (maxA < minB || maxB < minA) return false;
+    }
+  }
+  return true;
+}
+
+/** Circle vs oriented box (circle in box-local space, clamped closest point). */
+export function checkCircleOBBCollision(
+  circle: { x: number; y: number; r: number },
+  cx: number,
+  cy: number,
+  w: number,
+  h: number,
+  angle: number,
+): boolean {
+  const dx = circle.x - cx;
+  const dy = circle.y - cy;
+  const cos = Math.cos(-angle);
+  const sin = Math.sin(-angle);
+  const localX = dx * cos - dy * sin;
+  const localY = dx * sin + dy * cos;
+
+  const closestX = Math.max(-w / 2, Math.min(w / 2, localX));
+  const closestY = Math.max(-h / 2, Math.min(h / 2, localY));
+
+  const distX = localX - closestX;
+  const distY = localY - closestY;
+  return distX * distX + distY * distY < circle.r * circle.r;
+}

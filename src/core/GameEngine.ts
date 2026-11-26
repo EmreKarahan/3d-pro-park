@@ -22,12 +22,6 @@ import {
 } from '../rendering/VehicleCameraController';
 import { MapBuilder } from '../rendering/MapBuilder';
 import { PropFactory } from '../rendering/PropFactory';
-import { buildStreetEnvironment, buildStreetLevel } from '../rendering/streetLevelBuilder';
-import {
-  getStreetLevel,
-  streetIndexFromMapId,
-  streetToGameMap,
-} from '../content/street/streetLevel';
 import { buildEnvironment } from '../rendering/EnvironmentFactory';
 import { VehicleFactory, type CreatedVehicle } from '../rendering/VehicleFactory';
 import type { MapRepository } from '../content/maps/MapRepository';
@@ -45,6 +39,13 @@ import { VehicleController } from '../gameplay/VehicleController';
 import { testCollisionOBB, vehicleOBB } from '../gameplay/CollisionSystem';
 import { ParkingObjective } from '../gameplay/ParkingObjective';
 import { ScoringSystem, type LevelCompletedPayload } from '../gameplay/ScoringSystem';
+import { StreetScene } from '../rendering/streetScene';
+import { RoadCarFactory, type RoadCarInstance } from '../rendering/RoadCarFactory';
+import { buildRoadEnvironment } from '../rendering/RoadEnvironment';
+import { RoadCameraRig } from '../rendering/RoadCameraRig';
+import { RoadGameplay } from '../gameplay/RoadGameplay';
+import { roadLevelFromId, to3DX, to3DZ } from '../content/roads/levels';
+import type { StreetLevel } from '../content/street/streetLevel';
 
 /** Default player vehicle id (content/cars/<id>.json). Hero = SPORT_CAR_01. */
 export const DEFAULT_VEHICLE_ID = 'sport_red';
@@ -60,6 +61,12 @@ export type EngineEvents = {
   'level:completed': LevelCompletedPayload;
   'level:failed': { levelId: string; reason: 'collision' };
   'vehicle:collision': { colliderId: string; tag: string; penetration: number };
+  /** Road levels: elapsed run time (seconds), every fixed step. */
+  'road:tick': { levelId: string; elapsedSeconds: number };
+  /** Road levels: parking progress 0..1 while inside the bay. */
+  'road:parking': { levelId: string; progress: number; inside: boolean };
+  /** Road levels: current camera mode name. */
+  'road:camera': { mode: string };
 };
 
 export interface GameEngineOptions {
@@ -159,7 +166,7 @@ export class GameEngine {
     this.vehicleId = options.vehicleId ?? DEFAULT_VEHICLE_ID;
     // Fog follows the map unless the player turns it off (settings toggle).
     this.fogEnabled = options.fog ?? true;
-    this.levelLoader = options.levelLoader ?? ((levelId) => this.buildJsonLevel(levelId));
+    this.levelLoader = options.levelLoader ?? ((levelId) => this.resolveLevel(levelId));
 
     this.sceneManager = new SceneManager({ fog: this.fogEnabled });
     this.scene = this.sceneManager.scene;
@@ -215,6 +222,8 @@ export class GameEngine {
 
   /** Live vehicle state (null before a level is loaded). */
   get vehicleState(): VehicleController['state'] | null {
+    const road = this.level?.getVehicleState?.();
+    if (road) return road as VehicleController['state'];
     return this.gameplay?.controller.state ?? null;
   }
 
@@ -387,80 +396,237 @@ export class GameEngine {
 
   // --- internals -----------------------------------------------------------
 
+  /** Routes `level_001..050` to the 2D road system, other ids to JSON maps. */
+  private resolveLevel(levelId: string): LevelContent | Promise<LevelContent> {
+    if (roadLevelFromId(levelId)) return this.buildRoadLevel(levelId);
+    return this.buildJsonLevel(levelId);
+  }
+
+  /** Cycles the active level's camera (road rig). Returns the mode name. */
+  cycleCameraMode(): string | null {
+    const mode = this.level?.cameraCycle?.() ?? null;
+    if (mode) this.events.emit('road:camera', { mode });
+    return mode;
+  }
+
+  /** Forwards a camera drag to the active level rig (touch/mouse look). */
+  dragCamera(dx: number, dy: number): void {
+    this.level?.cameraDrag?.(dx, dy);
+  }
+
   /**
-   * Street level path: 2D layout data -> ported scenery + colliders from the
-   * SAME arrays. Returns `null` when the id is not a street level.
+   * Builds a road level from the verbatim 2D data: scenery + cones + parked
+   * cars + movers + target marker, with gameplay driven entirely by 2D math.
    */
-  private async buildStreetLevelContent(levelId: string): Promise<LevelContent | null> {
-    const index = streetIndexFromMapId(levelId);
-    if (index === null) return null;
-    const streetLevel = getStreetLevel(index);
-    if (!streetLevel) return null;
+  private async buildRoadLevel(levelId: string): Promise<LevelContent> {
+    const parsed = roadLevelFromId(levelId);
+    if (!parsed) throw new Error(`not a road level: ${levelId}`);
+    const { index, level } = parsed;
+    const renderer = this.rendererHost.renderer;
+    const shadows = renderer.shadowMap.enabled;
 
-    const vehicleDef = await this.vehicleRepository.getVehicle(this.vehicleId);
-    const def = vehicleDef ?? (await this.fallbackVehicleDef());
+    const root = new THREE.Group();
+    root.name = `road-level:${levelId}`;
 
-    const built = buildStreetLevel(levelId, this.rendererHost.renderer.capabilities.getMaxAnisotropy());
-    if (!built) return null;
+    StreetScene.build(level as unknown as StreetLevel, root, index, renderer.capabilities.getMaxAnisotropy());
 
-    const vehicle = await this.vehicleFactory.createVehicle(
-      def,
-      getCarAsset(def.model),
-      this.rendererHost.renderer,
-    );
-    // Street scene is scaled as one block; the player car lives in world units.
-    built.root.add(vehicle.root);
+    const carFactory = new RoadCarFactory();
+    await carFactory.prepare();
 
-    const map = streetToGameMap(streetLevel, index);
-    const gameplay = this.createGameplay(map, built.colliders, vehicle, def);
-    this.gameplay = gameplay.session;
+    const carInstances: RoadCarInstance[] = [];
+    const player = carFactory.create('#2563eb', true);
+    carInstances.push(player);
+    root.add(player.root);
 
-    const environment = buildStreetEnvironment();
-    const levelEnvironment: LevelEnvironment = {
-      root: environment.root,
-      background: environment.background,
-      fog: null,
-      fogDensity: environment.fogDensity,
+    // Parked cars (same 2D list used by collisions).
+    for (const parked of level.parkedCars) {
+      const instance = carFactory.create(parked.color ?? '#ef4444');
+      instance.root.position.set(to3DX(parked.x), 0, to3DZ(parked.y));
+      instance.root.rotation.y = -parked.angle;
+      carInstances.push(instance);
+      root.add(instance.root);
+    }
+
+    // Moving traffic.
+    const moverMeshes: THREE.Object3D[] = [];
+    for (const mover of level.movers) {
+      const instance = carFactory.create(mover.color ?? '#14b8a6');
+      instance.root.position.set(to3DX(mover.x), 0, to3DZ(mover.y));
+      instance.root.rotation.y = -mover.angle;
+      carInstances.push(instance);
+      moverMeshes.push(instance.root);
+      root.add(instance.root);
+    }
+
+    // Cones (3D only; collision uses the 2D circles).
+    const coneGeo = {
+      base: new THREE.BoxGeometry(1.6, 0.22, 1.6),
+      cone: new THREE.ConeGeometry(0.65, 1.75, 16),
+      band: new THREE.CylinderGeometry(0.32, 0.45, 0.4, 16),
     };
+    const coneMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.4 });
+    const coneBaseMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
+    const coneStripeMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    for (const c of level.cones) {
+      const group = new THREE.Group();
+      const base = new THREE.Mesh(coneGeo.base, coneBaseMat);
+      base.position.y = 0.11;
+      base.castShadow = true;
+      const body = new THREE.Mesh(coneGeo.cone, coneMat);
+      body.position.y = 1.0;
+      body.castShadow = true;
+      const band = new THREE.Mesh(coneGeo.band, coneStripeMat);
+      band.position.y = 1.1;
+      group.add(base, body, band);
+      group.position.set(to3DX(c.x), 0, to3DZ(c.y));
+      root.add(group);
+    }
 
-    const levelGameplay: LevelGameplay = {
-      update: (dt, input) => gameplay.update(dt, input),
-      dispose: () => {
-        const labels = gameplay.dispose();
-        this.gameplay = null;
-        return labels;
+    // Target bay marker (green dashed frame + P).
+    const markerCanvas = document.createElement('canvas');
+    markerCanvas.width = 256;
+    markerCanvas.height = 128;
+    const mctx = markerCanvas.getContext('2d');
+    if (mctx) {
+      mctx.fillStyle = 'rgba(16, 185, 129, 0.34)';
+      mctx.fillRect(0, 0, 256, 128);
+      mctx.strokeStyle = '#34d399';
+      mctx.lineWidth = 14;
+      mctx.setLineDash([24, 12]);
+      mctx.strokeRect(7, 7, 242, 114);
+      mctx.setLineDash([]);
+      mctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+      mctx.font = 'bold 68px sans-serif';
+      mctx.textAlign = 'center';
+      mctx.textBaseline = 'middle';
+      mctx.fillText('P', 128, 66);
+    }
+    const markerTexture = new THREE.CanvasTexture(markerCanvas);
+    const markerMaterial = new THREE.MeshBasicMaterial({
+      map: markerTexture,
+      transparent: true,
+      depthWrite: false,
+    });
+    const markerGeometry = new THREE.PlaneGeometry(level.target.w * 0.1, level.target.h * 0.1);
+    const marker = new THREE.Mesh(markerGeometry, markerMaterial);
+    marker.rotation.x = -Math.PI / 2;
+    marker.rotation.z = -level.target.angle;
+    marker.position.set(to3DX(level.target.x), 0.06, to3DZ(level.target.y));
+    root.add(marker);
+
+    // Debug collider overlay (`?debugRoad=1` or `?debug=colliders`): red
+    // translucent 2D rectangles built from the SAME arrays physics uses.
+    const params =
+      typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+    const debug =
+      params !== null &&
+      (params.get('debugRoad') === '1' ||
+        params.get('debug') === 'colliders' ||
+        params.get('debug') === '1');
+    const debugMaterial = debug
+      ? new THREE.MeshBasicMaterial({ color: 0xff2222, transparent: true, opacity: 0.35, depthWrite: false })
+      : null;
+    if (debug && debugMaterial) {
+      for (const w of level.walls) {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(w.w * 0.1, 0.6, w.h * 0.1), debugMaterial);
+        mesh.position.set(to3DX(w.x + w.w / 2), 0.3, to3DZ(w.y + w.h / 2));
+        root.add(mesh);
+      }
+      for (const p of level.parkedCars) {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry((p.w - 2) * 0.1, 0.6, (p.h - 2) * 0.1), debugMaterial);
+        mesh.position.set(to3DX(p.x), 0.3, to3DZ(p.y));
+        mesh.rotation.y = -p.angle;
+        root.add(mesh);
+      }
+      for (const c of level.cones) {
+        const radius = (c.r ?? 10) * 0.1;
+        const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, 0.6, 12), debugMaterial);
+        mesh.position.set(to3DX(c.x), 0.3, to3DZ(c.y));
+        root.add(mesh);
+      }
+    }
+
+    const environment = buildRoadEnvironment(shadows);
+    const cameraRig = new RoadCameraRig({ camera: this.camera, target: player.root, walls: level.walls });
+
+    const session = new RoadGameplay({
+      level,
+      carMesh: player.root,
+      moverMeshes,
+      movers: level.movers,
+      onCollision: (kind, detail) => {
+        const tag = kind === 'wall' ? 'barrier' : kind === 'cone' ? 'cone' : 'vehicle';
+        this.events.emit('vehicle:collision', { colliderId: detail, tag, penetration: 0 });
+        if (!this.pendingRestart) {
+          this.events.emit('level:failed', { levelId, reason: 'collision' });
+          this.pendingRestart = levelId;
+        }
       },
-    };
-
-    this.cameraController.configure({
-      distance: def.camera.distance,
-      height: def.camera.height,
-      lookAhead: def.camera.lookAhead,
-      fov: def.camera.fov,
-      ...this.cameraOverrides,
+      onComplete: (result) => {
+        this.events.emit('level:completed', {
+          levelId,
+          stars: result.stars,
+          timeMs: result.timeMs,
+          collisionCount: result.collisions,
+        });
+      },
+      onTick: (elapsedSeconds) => {
+        this.events.emit('road:tick', { levelId, elapsedSeconds });
+      },
+      onObjectiveChange: ({ progress, inside }) => {
+        this.events.emit('road:parking', { levelId, progress, inside });
+      },
     });
 
-    return {
-      levelId: map.id,
-      root: built.root,
-      cameraTarget: vehicle.root,
-      colliders: built.colliders,
-      environment: levelEnvironment,
-      gameplay: levelGameplay,
-      update: (fixedDelta) => built.update(fixedDelta),
+    const released: string[] = [];
+    const levelContent: LevelContent = {
+      levelId,
+      root,
+      environment,
+      cameraUpdate: (delta) => cameraRig.update(delta),
+      cameraCycle: () => cameraRig.cycle(),
+      cameraDrag: (dx, dy) => cameraRig.drag(dx, dy),
+      getVehicleState: () => {
+        const car = session.state;
+        return {
+          x: to3DX(car.x),
+          y: 0,
+          z: to3DZ(car.y),
+          // 2D units per fixed step -> comparable "speed" for HUD/debug.
+          speed: car.speed * 60,
+          heading: -Math.PI / 2 - car.angle,
+          forwardX: Math.cos(car.angle),
+          forwardZ: Math.sin(car.angle),
+        };
+      },
+      gameplay: {
+        update: (dt, input) => session.update(dt, input),
+        dispose: () => ['road:gameplay'],
+      },
       dispose: () => {
-        const released: string[] = [];
-        try {
-          released.push(...levelGameplay.dispose());
-        } catch (error) {
-          console.warn('[engine] street gameplay dispose failed', error);
-        }
-        released.push(...environment.dispose());
-        released.push(...vehicle.dispose());
-        released.push(...built.dispose());
+        StreetScene.disposeLevel();
+        released.push('road:scenery');
+        for (const instance of carInstances) instance.dispose();
+        released.push(`road:cars:${carInstances.length}`);
+        coneGeo.base.dispose();
+        coneGeo.cone.dispose();
+        coneGeo.band.dispose();
+        coneMat.dispose();
+        coneBaseMat.dispose();
+        coneStripeMat.dispose();
+        markerGeometry.dispose();
+        markerMaterial.dispose();
+        markerTexture.dispose();
+        debugMaterial?.dispose();
+        released.push('road:cones+marker');
+        root.removeFromParent();
+        root.clear();
+        released.push(`road:root:${levelId}`);
         return released;
       },
     };
+
+    return levelContent;
   }
 
   /**
@@ -469,10 +635,6 @@ export class GameEngine {
    * is that the primitive player box is replaced by `VehicleFactory` output.
    */
   private async buildJsonLevel(levelId: string): Promise<LevelContent> {
-    // Street levels (1..50) use the 2D layout data + ported scenery renderer.
-    const street = await this.buildStreetLevelContent(levelId);
-    if (street) return street;
-
     const [map, prefabList, vehicleDef] = await Promise.all([
       this.mapRepository.getMap(levelId),
       this.getPrefabs(),
@@ -762,7 +924,11 @@ export class GameEngine {
   }
 
   private renderFrame(_alpha: number, delta: number): void {
-    this.cameraController.update(delta);
+    if (this.level?.cameraUpdate) {
+      this.level.cameraUpdate(delta);
+    } else {
+      this.cameraController.update(delta);
+    }
     this.rendererHost.renderer.render(this.scene, this.camera);
   }
 

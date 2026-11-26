@@ -66,10 +66,10 @@ function ensureBanner(id: string, role: 'alert' | 'status', className: string): 
   return banner;
 }
 
-function showCrashWarning(): void {
+function showCrashWarning(text = 'ÇARPTIN!'): void {
   const banner = ensureBanner(CRASH_WARNING_ID, 'alert', 'game-banner game-banner--error');
   if (!banner) return;
-  banner.textContent = 'ÇARPTIN!';
+  banner.textContent = text;
   banner.style.display = 'block';
   if (crashTimer !== null) window.clearTimeout(crashTimer);
   crashTimer = window.setTimeout(() => {
@@ -89,6 +89,51 @@ function showLevelBanner(text: string): void {
 function hideLevelBanner(): void {
   const node = document.getElementById(LEVEL_BANNER_ID);
   if (node) node.style.display = 'none';
+}
+
+const ROAD_HUD_ID = 'road-hud';
+
+interface RoadHud {
+  root: HTMLElement;
+  time: HTMLElement;
+  barFill: HTMLElement;
+  barWrap: HTMLElement;
+}
+
+function ensureRoadHud(): RoadHud | null {
+  const root = uiRootElement();
+  if (!root) return null;
+  let hud = document.getElementById(ROAD_HUD_ID) as HTMLElement | null;
+  if (!hud) {
+    hud = document.createElement('div');
+    hud.id = ROAD_HUD_ID;
+    hud.style.cssText =
+      'position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 74px);' +
+      'transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;' +
+      'pointer-events:none;font:700 15px system-ui,sans-serif;color:#fff;' +
+      'text-shadow:0 2px 6px rgba(0,0,0,0.55);';
+
+    const time = document.createElement('div');
+    time.textContent = '0.0 sn';
+
+    const barWrap = document.createElement('div');
+    barWrap.style.cssText =
+      'width:190px;height:10px;border-radius:6px;background:rgba(10,20,30,0.55);' +
+      'border:1px solid rgba(255,255,255,0.4);overflow:hidden;opacity:0;transition:opacity 0.2s;';
+
+    const barFill = document.createElement('div');
+    barFill.style.cssText = 'height:100%;width:0%;background:#34d399;transition:width 0.08s linear;';
+    barWrap.appendChild(barFill);
+
+    hud.appendChild(time);
+    hud.appendChild(barWrap);
+    root.appendChild(hud);
+  }
+  const time = hud.querySelector<HTMLElement>('div');
+  const barWrap = hud.querySelectorAll<HTMLElement>('div')[1] ?? null;
+  const barFill = barWrap?.firstElementChild as HTMLElement | null;
+  if (!time || !barWrap || !barFill) return null;
+  return { root: hud, time, barFill, barWrap };
 }
 
 async function boot(): Promise<void> {
@@ -122,8 +167,8 @@ async function boot(): Promise<void> {
   const engine = new GameEngine({
     container,
     maxPixelRatio: APP_CONFIG.MAX_PIXEL_RATIO,
-    antialias: false,
-    shadows: false,
+    antialias: true,
+    shadows: true,
     autoStart: true,
     vehicleId: initialVehicleId,
   });
@@ -148,10 +193,54 @@ async function boot(): Promise<void> {
     : null;
   if (touch) engine.inputManager.addAdapter(touch);
 
+  // --- camera controls (cycle + drag-to-look) ------------------------------
+  const camButton = document.createElement('button');
+  camButton.type = 'button';
+  camButton.textContent = '📷 Kamera';
+  camButton.setAttribute('aria-label', 'Kamera modunu değiştir');
+  camButton.style.cssText =
+    'position:fixed;right:12px;top:calc(env(safe-area-inset-top,0px) + 56px);z-index:70;' +
+    'pointer-events:auto;padding:8px 12px;border-radius:10px;border:1px solid rgba(255,255,255,0.35);' +
+    'background:rgba(12,26,40,0.72);color:#fff;font:600 13px system-ui,sans-serif;cursor:pointer;';
+  uiRoot.appendChild(camButton);
+
+  const cycleCamera = (): void => {
+    const name = engine.cycleCameraMode();
+    if (name) camButton.textContent = `📷 ${name.split('·')[0]?.trim() ?? name}`;
+  };
+  camButton.addEventListener('click', cycleCamera);
+  engine.events.on('road:camera', ({ mode }) => {
+    camButton.textContent = `📷 ${mode.split('·')[0]?.trim() ?? mode}`;
+  });
+  window.addEventListener('keydown', (event) => {
+    if (event.key === 'c' || event.key === 'C') cycleCamera();
+  });
+
+  let dragPointer: number | null = null;
+  let dragX = 0;
+  let dragY = 0;
+  container.addEventListener('pointerdown', (event) => {
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('[data-input], .park-hud, .park-menu, button')) return;
+    dragPointer = event.pointerId;
+    dragX = event.clientX;
+    dragY = event.clientY;
+  });
+  window.addEventListener('pointermove', (event) => {
+    if (dragPointer === null || event.pointerId !== dragPointer) return;
+    engine.dragCamera(event.clientX - dragX, event.clientY - dragY);
+    dragX = event.clientX;
+    dragY = event.clientY;
+  });
+  window.addEventListener('pointerup', (event) => {
+    if (dragPointer !== null && event.pointerId === dragPointer) dragPointer = null;
+  });
+
   // --- progression state ---------------------------------------------------
   let currentLevelId = requestedLevelId() ?? levelIdFor(progress.highestUnlocked());
   let currentIndex = levelIndexFromId(currentLevelId) ?? 1;
   let advanceTimer: number | null = null;
+  let lastCollisionTag = '';
 
   const clearAdvance = (): void => {
     if (advanceTimer !== null) {
@@ -163,7 +252,6 @@ async function boot(): Promise<void> {
   const updateStatus = (): void => {
     if (statusEl) statusEl.textContent = `Bölüm ${currentIndex}/${LEVEL_COUNT}`;
   };
-
   const menu = new GameMenu({
     root: uiRoot,
     progress,
@@ -218,6 +306,7 @@ async function boot(): Promise<void> {
   };
 
   engine.events.on('level:loaded', ({ levelId }) => {
+    lastCollisionTag = '';
     const index = levelIndexFromId(levelId);
     if (index !== null) {
       currentIndex = index;
@@ -260,11 +349,43 @@ async function boot(): Promise<void> {
   window.addEventListener('pointerdown', skipWait);
   window.addEventListener('keydown', skipWait);
 
+  engine.events.on('vehicle:collision', ({ tag }) => {
+    lastCollisionTag = tag;
+  });
+
+  // --- road HUD (timer + parking progress) ---------------------------------
+  const roadHud = ensureRoadHud();
+  if (roadHud) {
+    let lastShown = '';
+    engine.events.on('road:tick', ({ elapsedSeconds }) => {
+      // The fixed step fires 60x/s; only touch the DOM when the label changes.
+      const label = `${elapsedSeconds.toFixed(1)} sn`;
+      if (label === lastShown) return;
+      lastShown = label;
+      roadHud.time.textContent = label;
+    });
+    engine.events.on('road:parking', ({ progress, inside }) => {
+      roadHud.barWrap.style.opacity = inside || progress > 0 ? '1' : '0';
+      roadHud.barFill.style.width = `${Math.round(progress * 100)}%`;
+    });
+    engine.events.on('level:loaded', () => {
+      lastShown = '';
+      roadHud.time.textContent = '0.0 sn';
+      roadHud.barWrap.style.opacity = '0';
+      roadHud.barFill.style.width = '0%';
+    });
+  }
+
   engine.events.on('level:failed', ({ reason }) => {
     console.info('[boot] level failed', { reason });
     clearAdvance();
     hideLevelBanner();
-    showCrashWarning();
+    const labels: Record<string, string> = {
+      barrier: 'Bariyere çarptın!',
+      cone: 'Trafik dubasına çarptın!',
+      vehicle: 'Araçla çarptın!',
+    };
+    showCrashWarning(lastCollisionTag ? labels[lastCollisionTag] ?? 'ÇARPTIN!' : 'ÇARPTIN!');
   });
 
   engine.events.on('level:load-failed', ({ levelId, message }) => {

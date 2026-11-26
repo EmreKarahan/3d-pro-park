@@ -9,13 +9,15 @@
     "build": "tsc -p tsconfig.json && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "verify:road": "node tools/verify-road.cjs"
   },
   "dependencies": {
     "three": "0.187.0"
   },
   "devDependencies": {
     "@types/three": "0.187.0",
+    "playwright-core": "^1.65.1",
     "typescript": "5.9.3",
     "vite": "7.3.8",
     "vitest": "^5.1.1"

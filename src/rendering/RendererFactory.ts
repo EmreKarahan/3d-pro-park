@@ -61,8 +61,10 @@ export function createRendererHost(options: RendererHostOptions): RendererHost {
   renderer.shadowMap.enabled = shadows;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1;
+  // The reference palette (asphalt/curb/building colours) is authored for
+  // direct sRGB output; filmic tone mapping desaturates it. Keep exposure
+  // neutral so the daylight scene matches the reference screenshots.
+  renderer.toneMapping = THREE.NoToneMapping;
 
   const canvas = renderer.domElement;
   canvas.style.display = 'block';

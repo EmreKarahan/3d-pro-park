@@ -1,0 +1,81 @@
+# Yol / harita sistemi (road & map system)
+
+Bu sistem, `assetsofgame/harita_paketi` içindeki **çalışan referans** kodun
+(`road_scenery.js`, `levels_data.js`, `tools/*.js`) birebir portudur. Kendi
+basitleştirilmiş kutu haritası **değildir**.
+
+## Tek doğruluk kaynağı: 2B veri
+
+Dünya 1200 x 650 birim, ekran `y` aşağı. 3B ölçek `0.1`:
+
+```
+to3DX(x) = (x - 600) * 0.1
+to3DZ(y) = (y - 325) * 0.1
+rotation.y = -angle      (2B açı ile 3B yaw ters işaretli)
+```
+
+Araba gövdesi 78x38, çarpışma gövdesi 74x34 (her yönde 2 birim pay).
+
+Bölüm = veri: `start`, `target`, `walls[]` (sol-üst köşe + boyut),
+`parkedCars[]` (merkez), `cones[]`, `movers[]`, `decor{paint[], props[]}`.
+
+**Aynı diziler hem 3B mesh'i hem 2B çarpışmayı üretir.** Bina, kaldırım,
+tabela, ağaç, lamba, çit gibi dekorlar çarpışma listesine **girmez**.
+
+## Dosyalar
+
+| Dosya | Rol |
+| --- | --- |
+| `src/content/street/levelsData.ts` | 50 bölüm + `D(n, boya, nesneler)` dekoru — referanstan **birebir**, değiştirilmez |
+| `src/content/street/streetConstants.ts` | 2B sabitler, `SCALE_3D = 0.1`, `to3DX/to3DZ` |
+| `src/content/street/streetLevel.ts` | 2B verinin TypeScript tipleri |
+| `src/content/roads/levels.ts` | Tip güvenli adaptör: `roadLevelFromId`, derin kopya, seviye adları |
+| `src/content/roads/geometry2d.ts` | `getCorners` (merkez bekler), SAT OBB testi, daire-OBB testi |
+| `src/rendering/streetScene.ts` | Asfalt canvas dokusu, kaldırım/bina/park/çit, tabela, ışık, kasis (referans `road_scenery.js`) |
+| `src/rendering/RoadCarFactory.ts` | `FREE_CAR_01.glb`'den araç; +X ön, pivot ortalanmış, 7.8x3.8 |
+| `src/rendering/RoadEnvironment.ts` | Gündüz sahnesi: `#c1defe` gökyüzü, sis 0.0032, hemi 0.62 + dir 0.6, çim |
+| `src/rendering/RoadCameraRig.ts` | 4 kamera: takip, kuş bakışı genel, kuş bakışı araç yönlü, izometrik |
+| `src/gameplay/RoadGameplay.ts` | 2B fizik + OBB çarpışma + park hedefi (referans `update()`) |
+| `src/core/GameEngine.ts` | `level_001..050` → road pipeline, diğer idler → JSON harita |
+
+## Çarpışma ("değmiyorum ama çarptın" hatası)
+
+- Dikdörtgenlerde **merkez/köşe karışmaz**: `walls` sol-üst köşedir,
+  `getCorners`'a `x + w/2, y + h/2` verilir.
+- `parkedCars` / `movers` merkez + açı (`w-2`, `h-2` gövde).
+- Çarpışma sadece 2B dikdörtgen/daire ile; 3B bounding box veya raycast yok.
+- Bölüm yüklenince ilk **30 kare** çarpışma kontrol edilmez; `speed`,
+  `angle`, `steerAngle` sıfırlanır. Her yükleme `walls/parkedCars/cones/movers`
+  dizilerini yeniden atar (push ile birikmez).
+- Hız yüksekse hareket 2-3 alt adıma bölünür (tünelleme yok).
+- Çarpışmada konsola `type + index + rect` yazılır, örn.
+  `[road] collision wall: wall#3 rect(450,125,30,210)`.
+- `?debug=colliders` (veya `?debugRoad=1`) ile tüm çarpışma kutuları yarı
+  saydam kırmızı çizilir — hayalet kutu anında görünür.
+
+## Doğrulama
+
+```bash
+npm test            # val + idle + plan (referans tools/ portları)
+npm run dev         # 1. terminal
+npm run verify:road # 2. terminal: 50 bölüm yükleme + idle + ekran görüntüleri
+```
+
+Testler (`src/content/roads/`):
+
+- `roads.test.ts` — referans `val.js`: başlangıç/hedef hiçbir şeyle çakışmaz,
+  hedefte `latSlack/lonSlack >= tolD`; `idle.js`: hareketli araçlar duran
+  oyuncuya 15 sn içinde çarpmaz.
+- `roads.plan.test.ts` — referans `plan.js`: (x, y, açı) durum uzayında
+  ileri/geri + 5 direksiyon kilidi ile her bölüm hedefe ulaşılabilir.
+
+`verify:road` gerçek tarayıcıda çalışır (sistem Chrome/Edge,
+`playwright-core`). `SHOTS=1` ile `tools/shots/level_0NN.png` kuş bakışı
+görüntüleri üretir; `assets/ornek_haritalar/` ile karşılaştırın.
+
+## Oyun içi
+
+- `C` tuşu veya sağ üstteki **Kamera** düğmesi 4 mod arasında geçer.
+- Boş alanda sürükleyerek takip/izometrik kamerayı döndürün.
+- HUD: süre + park ilerleme çubuğu; hedefte 1.4 sn durunca bölüm biter.
+- Çarpışma türü bannera yazılır (bariyer / duba / araç) ve bölüm yeniden başlar.

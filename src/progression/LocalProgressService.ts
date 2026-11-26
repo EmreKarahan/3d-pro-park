@@ -8,6 +8,7 @@ import {
   TOTAL_LEVELS,
   totalStarsEarned,
 } from './UnlockManager';
+import { roadLevelName } from '../content/roads/levels';
 
 /**
  * Bridges storage + account + progress into the small surface the menu needs:
@@ -22,6 +23,8 @@ export interface LevelRecord {
   stars: number;
   unlocked: boolean;
   bestTime: number | null;
+  /** Visible level name (road levels carry Turkish names). */
+  name?: string;
 }
 
 export class LocalProgressService {
@@ -91,6 +94,7 @@ export class LocalProgressService {
         stars: record?.stars ?? 0,
         unlocked: isLevelUnlocked(index, stars),
         bestTime: record?.bestTime ?? null,
+        name: roadLevelName(index),
       };
     });
   }

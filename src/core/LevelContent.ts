@@ -45,6 +45,22 @@ export interface LevelContent {
   readonly gameplay?: LevelGameplay;
   /** Optional deterministic update, called from the fixed timestep. */
   update?(fixedDelta: number): void;
+  /** Optional per-frame camera update (road levels use their own rig). */
+  cameraUpdate?(delta: number): void;
+  /** Cycles the level's camera mode and returns the new mode name. */
+  cameraCycle?(): string;
+  /** Drag-to-orbit for the active camera (dx,dy in CSS pixels). */
+  cameraDrag?(dx: number, dy: number): void;
+  /** Live vehicle state for HUD/debug (road levels expose their 2D state). */
+  getVehicleState?(): {
+    x: number;
+    y: number;
+    z: number;
+    speed: number;
+    heading: number;
+    forwardX: number;
+    forwardZ: number;
+  } | null;
   /** Releases geometries/materials/listeners; returns release labels. */
   dispose(): string[];
 }

@@ -208,7 +208,8 @@ export class GameMenu {
     const levels = this.options.levels ?? this.options.progress.levels();
     const current = levels.find((level) => level.levelId === this.currentLevelId);
     const index = current?.index ?? 1;
-    this.hudLevelEl.textContent = `Bölüm ${index}/${levels.length}`;
+    const name = current?.name ? ` · ${current.name}` : '';
+    this.hudLevelEl.textContent = `Bölüm ${index}/${levels.length}${name}`;
     this.hudStarsEl.textContent = `${STAR_ON} ${this.options.progress.totalStars}`;
   }
 
@@ -267,6 +268,16 @@ export class GameMenu {
       stars.className = `park-level__stars${level.stars > 0 ? '' : ' park-level__stars--empty'}`;
       stars.textContent = level.unlocked ? starsText(level.stars) : '';
       button.appendChild(stars);
+
+      if (level.unlocked && level.name) {
+        const name = document.createElement('span');
+        name.className = 'park-level__name';
+        name.textContent = level.name;
+        name.style.cssText =
+          'font-size:9px;font-weight:600;opacity:0.75;max-width:100%;overflow:hidden;' +
+          'text-overflow:ellipsis;white-space:nowrap;';
+        button.appendChild(name);
+      }
 
       if (!level.unlocked) {
         const lock = document.createElement('span');

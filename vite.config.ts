@@ -17,6 +17,11 @@ export default defineConfig({
     host: true,
     port: 5173,
     strictPort: true,
+    watch: {
+      // Verification scripts and their screenshots are not app sources; watching
+      // them can crash the dev server's file watcher on Windows.
+      ignored: ['**/tools/**', '**/*.png'],
+    },
   },
   preview: {
     host: true,
