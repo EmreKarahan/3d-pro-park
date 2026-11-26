@@ -1,6 +1,7 @@
 import type { GameInputState, GearPosition, InputAdapter } from './types';
 import { clampNumber } from './types';
 import { gearStore } from './gearStore';
+import { requestGear as requestGearRule } from './gearRules';
 
 const STYLE_ID = 'park-input-styles';
 
@@ -171,8 +172,8 @@ const INPUT_STYLES = `
 .park-input-gear {
   pointer-events: auto;
   touch-action: none;
-  width: 46px;
-  height: 42px;
+  width: 48px;
+  height: 44px;
   border-radius: 12px;
   border: 1px solid rgba(255, 255, 255, 0.3);
   background: rgba(20, 22, 28, 0.62);
@@ -200,13 +201,14 @@ const INPUT_STYLES = `
   .park-input-wheel__spoke--right { width: 34px; height: 7px; }
   .park-input-wheel__spoke--down { width: 7px; height: 32px; }
   .park-input-wheel__hint { bottom: -15px; font-size: 9px; }
-  .park-input-btn { width: 54px; height: 62px; font-size: 11px; border-radius: 14px; }
-  .park-input-btn[data-input="gas"] { height: 78px; }
-  .park-input-gear { width: 34px; height: 31px; font-size: 11px; border-radius: 9px; }
-  .park-input-right { gap: 6px; right: calc(env(safe-area-inset-right, 0px) + 10px); }
-  .park-input-pedals { gap: 6px; }
-  .park-input-gears { gap: 4px; }
-  .park-input-wheel { left: calc(env(safe-area-inset-left, 0px) + 10px); }
+  .park-input-btn { width: 52px; height: 58px; font-size: 11px; border-radius: 14px; }
+  .park-input-btn[data-input="gas"] { height: 74px; }
+  /* Touch targets stay >= 44x44 even on the smallest phones. */
+  .park-input-gear { width: 44px; height: 44px; font-size: 12px; border-radius: 10px; }
+  .park-input-right { gap: 5px; right: calc(env(safe-area-inset-right, 0px) + 8px); }
+  .park-input-pedals { gap: 5px; }
+  .park-input-gears { gap: 3px; }
+  .park-input-wheel { left: calc(env(safe-area-inset-left, 0px) + 8px); }
 }
 `;
 
@@ -226,31 +228,6 @@ export interface TouchInputAdapterOptions {
 
 type HoldAction = 'gas' | 'brake' | 'horn';
 const GEARS: readonly GearPosition[] = ['D', 'R', 'N', 'P'];
-
-let toastEl: HTMLElement | null = null;
-let toastTimer: number | null = null;
-
-/** Small transient notice (e.g. "Önce dur" when swapping gear while moving). */
-function showToast(text: string, ms = 1400): void {
-  if (typeof document === 'undefined') return;
-  if (!toastEl) {
-    toastEl = document.createElement('div');
-    toastEl.setAttribute('data-gear-toast', '');
-    toastEl.style.cssText =
-      'position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 96px);transform:translateX(-50%);' +
-      'padding:8px 16px;border-radius:999px;background:rgba(12,15,19,0.9);color:#ffd9c6;' +
-      'border:1px solid rgba(255,107,53,0.6);font:700 13px system-ui,sans-serif;' +
-      'pointer-events:none;z-index:120;opacity:0;transition:opacity 0.15s;';
-    document.body.appendChild(toastEl);
-  }
-  toastEl.textContent = text;
-  toastEl.style.opacity = '1';
-  if (toastTimer !== null) window.clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => {
-    toastTimer = null;
-    if (toastEl) toastEl.style.opacity = '0';
-  }, ms);
-}
 
 function injectStyles(): void {
   if (typeof document === 'undefined') return;
@@ -326,23 +303,11 @@ export class TouchInputAdapter implements InputAdapter {
   }
 
   /**
-   * Gear selection rule: P and N are always available; D<->R needs a stop
-   * (a toast explains the refusal instead of silently swallowing the tap).
+   * Gear selection rule (shared with keyboard/programmatic paths):
+   * N and P are always available; D<->R needs a stop (toast explains it).
    */
   private requestGear(gear: GearPosition): boolean {
-    if (!GEARS.includes(gear)) return false;
-    const current = gearStore.gear;
-    if (gear === current) return true;
-    const swapDirection = (current === 'D' && gear === 'R') || (current === 'R' && gear === 'D');
-    if (swapDirection) {
-      const speed = Math.abs(this.speedProvider?.() ?? 0);
-      if (speed > 1.5) {
-        showToast('Önce dur');
-        return false;
-      }
-    }
-    gearStore.set(gear);
-    return true;
+    return requestGearRule(gear, this.speedProvider).changed;
   }
 
   getState(): GameInputState {

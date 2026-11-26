@@ -1,6 +1,7 @@
 import type { GameInputState, GearPosition, InputAdapter } from './types';
 import { clampNumber } from './types';
 import { gearStore } from './gearStore';
+import { requestGear } from './gearRules';
 
 export interface KeyboardInputAdapterOptions {
   /** Event target for key listeners. Defaults to `window` when available. */
@@ -41,11 +42,13 @@ function normalizeKey(event: KeyboardEvent): string {
 export class KeyboardInputAdapter implements InputAdapter {
   readonly id = 'keyboard';
 
-  private readonly pressed = new Set<string>();
+  private pressed = new Set<string>();
   private readonly target: EventTarget | null;
   private readonly preventDefault: boolean;
   private readonly bindings: Array<{ target: EventTarget; type: string; handler: EventListener }> = [];
   private disposed = false;
+  /** Optional live speed source so R<->D obeys the same stop rule. */
+  speedProvider: (() => number) | null = null;
 
   constructor(options: KeyboardInputAdapterOptions = {}) {
     const fallback = typeof window !== 'undefined' ? window : null;
@@ -109,10 +112,10 @@ export class KeyboardInputAdapter implements InputAdapter {
     const isGearKey = key in GEAR_KEYS && !this.pressed.has(key);
     if (isGearKey) {
       const gear = GEAR_KEYS[key];
-      if (gear) gearStore.set(gear);
+      if (gear) requestGear(gear, this.speedProvider);
     }
     if (REVERSE_KEYS.has(key) && !this.pressed.has(key)) {
-      gearStore.set(gearStore.gear === 'R' ? 'D' : 'R');
+      requestGear(gearStore.gear === 'R' ? 'D' : 'R', this.speedProvider);
     }
     this.pressed.add(key);
     if (this.preventDefault && this.isGameplayKey(key)) event.preventDefault();
