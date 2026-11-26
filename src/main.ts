@@ -191,7 +191,11 @@ async function boot(): Promise<void> {
   const touch = wantsTouchOverlay()
     ? new TouchInputAdapter({ container: document.getElementById('app') ?? container })
     : null;
-  if (touch) engine.inputManager.addAdapter(touch);
+  if (touch) {
+    // R<->D needs a stop; road speed is in 2D units/s (max ~93 at top speed).
+    touch.setSpeedProvider(() => engine.currentSpeed / 60);
+    engine.inputManager.addAdapter(touch);
+  }
 
   // --- camera controls (cycle + drag-to-look) ------------------------------
   const camButton = document.createElement('button');

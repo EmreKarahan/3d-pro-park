@@ -467,12 +467,68 @@ async function loadModel(id: RoadCarModelId): Promise<void> {
 export interface RoadCarOptions {
   model?: RoadCarModelId;
   isPlayer?: boolean;
+  /** Adds brake/ reverse light overlays (player car only). */
+  withLights?: boolean;
+}
+
+/** Brake/ reverse light controller attached to a car instance. */
+export interface RoadCarLights {
+  /** `brake` = stop lamps, `reverse` = white reversing lamps. */
+  setLights(brake: boolean, reverse: boolean): void;
 }
 
 export interface RoadCarInstance {
   readonly root: THREE.Group;
   readonly model: RoadCarModelId;
+  /** Present only when `withLights` was requested. */
+  readonly lights: RoadCarLights | null;
   dispose(): void;
+}
+
+// --- shared light assets ----------------------------------------------------
+// One geometry/material set for every car: per-car meshes only hold transforms,
+// so switching levels never leaks GPU memory (released on level dispose and
+// recreated lazily by the next level).
+
+interface LightAssets {
+  geometry: THREE.BoxGeometry;
+  brake: THREE.MeshBasicMaterial;
+  reverse: THREE.MeshBasicMaterial;
+  glow: THREE.MeshBasicMaterial;
+}
+
+let lightAssets: LightAssets | null = null;
+
+function getLightAssets(): LightAssets {
+  if (!lightAssets) {
+    const brake = new THREE.MeshBasicMaterial({ color: 0xff1a1a });
+    brake.name = 'road-car-brake-light';
+    const reverse = new THREE.MeshBasicMaterial({ color: 0xf6f6f0 });
+    reverse.name = 'road-car-reverse-light';
+    const glow = new THREE.MeshBasicMaterial({
+      color: 0xff3b3b,
+      transparent: true,
+      opacity: 0.45,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    glow.name = 'road-car-brake-glow';
+    lightAssets = { geometry: new THREE.BoxGeometry(1, 1, 1), brake, reverse, glow };
+  }
+  return lightAssets;
+}
+
+/**
+ * Releases the shared light geometry/materials. Called when a road level is
+ * disposed; the next level recreates them lazily.
+ */
+export function disposeRoadCarSharedAssets(): void {
+  if (!lightAssets) return;
+  lightAssets.geometry.dispose();
+  lightAssets.brake.dispose();
+  lightAssets.reverse.dispose();
+  lightAssets.glow.dispose();
+  lightAssets = null;
 }
 
 export class RoadCarFactory {
@@ -539,16 +595,77 @@ export class RoadCarFactory {
       MAX_HEIGHT,
       Math.max(MIN_HEIGHT, CAR_LENGTH * (template.size.y / length)),
     );
-    root.scale.set(
-      CAR_LENGTH / length,
-      naturalHeight / Math.max(0.0001, template.size.y),
-      CAR_WIDTH / Math.max(0.0001, template.size.z),
-    );
+    const scaleX = CAR_LENGTH / length;
+    const scaleY = naturalHeight / Math.max(0.0001, template.size.y);
+    const scaleZ = CAR_WIDTH / Math.max(0.0001, template.size.z);
+    root.scale.set(scaleX, scaleY, scaleZ);
     orient.position.set(-template.center.x, -template.minY, -template.center.z);
+
+    // --- brake / reverse light overlays (player car) ----------------------
+    // Positions/sizes are authored in final world units and divided by the
+    // non-uniform root scale, so all six models get lights in the same spot:
+    // rear face = -X end, height ~60% of the body, sides ~±32% width.
+    let lights: RoadCarLights | null = null;
+    if (options.withLights) {
+      const assets = getLightAssets();
+      const group = new THREE.Group();
+      group.name = 'road-car-lights';
+
+      const rearX = -CAR_LENGTH / 2 + 0.14;
+      const lightY = naturalHeight * 0.6;
+      const halfW = CAR_WIDTH * 0.32;
+      const brakeVisible: THREE.Object3D[] = [];
+      const reverseVisible: THREE.Object3D[] = [];
+
+      for (const side of [-1, 1]) {
+        const brake = new THREE.Mesh(assets.geometry, assets.brake);
+        brake.scale.set(0.09 / scaleX, 0.17 / scaleY, 0.3 / scaleZ);
+        brake.position.set(rearX / scaleX, lightY / scaleY, (side * halfW) / scaleZ);
+        brake.visible = false;
+        group.add(brake);
+        brakeVisible.push(brake);
+
+        const glow = new THREE.Mesh(assets.geometry, assets.glow);
+        glow.scale.set(0.05 / scaleX, 0.27 / scaleY, 0.44 / scaleZ);
+        glow.position.set((rearX - 0.04) / scaleX, lightY / scaleY, (side * halfW) / scaleZ);
+        glow.visible = false;
+        group.add(glow);
+        brakeVisible.push(glow);
+
+        const reverse = new THREE.Mesh(assets.geometry, assets.reverse);
+        reverse.scale.set(0.07 / scaleX, 0.11 / scaleY, 0.17 / scaleZ);
+        reverse.position.set(
+          rearX / scaleX,
+          (naturalHeight * 0.48) / scaleY,
+          (side * halfW * 0.52) / scaleZ,
+        );
+        reverse.visible = false;
+        group.add(reverse);
+        reverseVisible.push(reverse);
+      }
+
+      root.add(group);
+
+      let lastBrake = false;
+      let lastReverse = false;
+      lights = {
+        setLights(brake: boolean, reverse: boolean): void {
+          if (brake !== lastBrake) {
+            lastBrake = brake;
+            for (const mesh of brakeVisible) mesh.visible = brake;
+          }
+          if (reverse !== lastReverse) {
+            lastReverse = reverse;
+            for (const mesh of reverseVisible) mesh.visible = reverse;
+          }
+        },
+      };
+    }
 
     return {
       root,
       model: modelId,
+      lights,
       dispose: () => {
         for (const material of materials) material.dispose();
         root.removeFromParent();

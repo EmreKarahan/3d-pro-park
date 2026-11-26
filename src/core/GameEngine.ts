@@ -42,6 +42,7 @@ import { ScoringSystem, type LevelCompletedPayload } from '../gameplay/ScoringSy
 import { StreetScene } from '../rendering/streetScene';
 import {
   RoadCarFactory,
+  disposeRoadCarSharedAssets,
   pickTrafficModel,
   roadCarModelForVehicle,
   roadCarPaintForVehicle,
@@ -231,6 +232,13 @@ export class GameEngine {
     const road = this.level?.getVehicleState?.();
     if (road) return road as VehicleController['state'];
     return this.gameplay?.controller.state ?? null;
+  }
+
+  /** Current speed magnitude (2D units/s for road levels) for input gating. */
+  get currentSpeed(): number {
+    const road = this.level?.getVehicleState?.();
+    if (road) return Math.abs(road.speed);
+    return Math.abs(this.gameplay?.controller.state.speed ?? 0);
   }
 
   /** Live parking progress (null before a level is loaded). */
@@ -446,7 +454,7 @@ export class GameEngine {
     const playerPaint = roadCarPaintForVehicle(playerDef?.model);
 
     const carInstances: RoadCarInstance[] = [];
-    const player = carFactory.create(playerPaint, { model: playerModel, isPlayer: true });
+    const player = carFactory.create(playerPaint, { model: playerModel, isPlayer: true, withLights: true });
     carInstances.push(player);
     root.add(player.root);
 
@@ -576,6 +584,7 @@ export class GameEngine {
       carMesh: player.root,
       moverMeshes,
       movers: level.movers,
+      carLights: player.lights,
       onCollision: (kind, detail) => {
         const tag = kind === 'wall' ? 'barrier' : kind === 'cone' ? 'cone' : 'vehicle';
         this.events.emit('vehicle:collision', { colliderId: detail, tag, penetration: 0 });
@@ -629,6 +638,7 @@ export class GameEngine {
         StreetScene.disposeLevel();
         released.push('road:scenery');
         for (const instance of carInstances) instance.dispose();
+        disposeRoadCarSharedAssets();
         released.push(`road:cars:${carInstances.length}`);
         coneGeo.base.dispose();
         coneGeo.cone.dispose();

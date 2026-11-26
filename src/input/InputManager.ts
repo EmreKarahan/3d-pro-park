@@ -1,4 +1,4 @@
-import type { GameInputState, InputAdapter } from './types';
+import type { GameInputState, GearPosition, InputAdapter } from './types';
 import { clampNumber, createNeutralInput } from './types';
 
 /** Called after every `getState()` with the merged snapshot. */
@@ -44,6 +44,7 @@ export class InputManager {
     let steer = 0;
     let reverse = false;
     let horn = false;
+    let gear: GearPosition = 'D';
 
     for (const adapter of this.adapters) {
       let state: GameInputState;
@@ -62,9 +63,10 @@ export class InputManager {
       }
       reverse = reverse || state.reverse === true;
       horn = horn || state.horn === true;
+      if (state.gear) gear = state.gear;
     }
 
-    this.lastState = { throttle, brake, steer, reverse, horn };
+    this.lastState = { throttle, brake, steer, reverse, horn, gear };
     if (this.listeners.size > 0) {
       const snapshot = this.lastState;
       for (const listener of this.listeners) {

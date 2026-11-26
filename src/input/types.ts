@@ -19,6 +19,8 @@ export interface GameInputState {
   reverse: boolean;
   /** Horn held down. */
   horn: boolean;
+  /** Currently selected gear (single source of truth across adapters). */
+  gear?: GearPosition;
 }
 
 /** Read-only snapshot source. Implementations must be side-effect free. */
@@ -38,6 +40,7 @@ export const NEUTRAL_INPUT: Readonly<GameInputState> = Object.freeze({
   steer: 0,
   reverse: false,
   horn: false,
+  gear: 'D',
 });
 
 /** Fresh mutable copy of the neutral state. */

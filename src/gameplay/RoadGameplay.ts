@@ -36,6 +36,8 @@ export interface RoadGameplayOptions {
   moverMeshes: readonly THREE.Object3D[];
   /** Mover state objects (mutated in place, same order as `moverMeshes`). */
   movers: StreetMover[];
+  /** Player brake/ reverse light controller (player car only). */
+  carLights?: { setLights(brake: boolean, reverse: boolean): void } | null;
   onCollision(kind: 'wall' | 'parked' | 'mover' | 'cone', detail: string): void;
   onObjectiveChange?(state: { progress: number; inside: boolean }): void;
   onComplete(result: { timeMs: number; collisions: number; stars: number }): void;
@@ -74,6 +76,7 @@ export class RoadGameplay {
   private parkingTimer = 0;
   private lastProgress = 0;
   private lastInside = false;
+  private previousSpeed = 0;
 
   constructor(options: RoadGameplayOptions) {
     this.options = options;
@@ -120,8 +123,14 @@ export class RoadGameplay {
     // --- longitudinal -------------------------------------------------------
     const throttle = Math.max(0, Math.min(1, input.throttle));
     const brake = Math.max(0, Math.min(1, input.brake));
+    const gear = input.gear ?? (input.reverse ? 'R' : 'D');
 
-    if (brake > 0.01) {
+    if (gear === 'P') {
+      // Park: strong handbrake, gas does nothing.
+      const force = PHYS.brakeForce * 1.6;
+      if (Math.abs(car.speed) <= force) car.speed = 0;
+      else car.speed -= Math.sign(car.speed) * force;
+    } else if (brake > 0.01) {
       const force = PHYS.brakeForce * Math.max(0.4, brake);
       if (Math.abs(car.speed) <= force) car.speed = 0;
       else car.speed -= Math.sign(car.speed) * force;
@@ -136,6 +145,16 @@ export class RoadGameplay {
       if (Math.abs(car.speed) < friction) car.speed = 0;
       else car.speed -= Math.sign(car.speed) * friction;
     }
+
+    // --- brake / reverse lights --------------------------------------------
+    // On when: brake pedal, P while stopped, or actively decelerating.
+    const decelerating =
+      Math.abs(car.speed) > 0.02 &&
+      Math.abs(car.speed) < Math.abs(this.previousSpeed) - 1e-4;
+    const brakeLightsOn = brake > 0.01 || (gear === 'P' && Math.abs(car.speed) < 0.12) || decelerating;
+    const reversing = gear === 'R' && car.speed < -0.02;
+    this.options.carLights?.setLights(brakeLightsOn, reversing);
+    this.previousSpeed = car.speed;
 
     // --- integrate (sub-stepped so fast motion cannot tunnel) --------------
     if (Math.abs(car.speed) > 0.001) {
@@ -251,7 +270,11 @@ export class RoadGameplay {
   private handleCollision(kind: 'wall' | 'parked' | 'mover' | 'cone', detail: string): void {
     this.collisions += 1;
     this.state.speed = 0;
-    console.warn(`[road] collision ${kind}: ${detail}`);
+    // Full diagnostic: what was hit + exactly where the car is (2D units).
+    console.warn(
+      `[road] collision ${kind} ${detail} car=(x=${this.state.x.toFixed(1)}, y=${this.state.y.toFixed(1)}, ` +
+        `angle=${this.state.angle.toFixed(2)}, collider=${CAR_COLLIDER_LENGTH}x${CAR_COLLIDER_WIDTH})`,
+    );
     if (!this.failed) {
       this.failed = true;
       this.options.onCollision(kind, detail);

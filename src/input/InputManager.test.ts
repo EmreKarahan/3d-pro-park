@@ -57,6 +57,7 @@ describe('InputManager', () => {
       steer: 0,
       reverse: false,
       horn: false,
+      gear: 'D',
     });
   });
 

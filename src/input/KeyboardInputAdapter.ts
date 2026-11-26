@@ -1,5 +1,6 @@
 import type { GameInputState, GearPosition, InputAdapter } from './types';
 import { clampNumber } from './types';
+import { gearStore } from './gearStore';
 
 export interface KeyboardInputAdapterOptions {
   /** Event target for key listeners. Defaults to `window` when available. */
@@ -17,11 +18,14 @@ const LEFT_KEYS = new Set(['a', 'arrowleft']);
 const RIGHT_KEYS = new Set(['d', 'arrowright']);
 const HORN_KEYS = new Set(['h', 'shift']);
 const REVERSE_KEYS = new Set(['r']);
+/** Direct gear keys (`1..4` and `p/r/n/d` letters where unambiguous). */
 const GEAR_KEYS: Record<string, GearPosition> = {
   '1': 'D',
   '2': 'R',
   '3': 'N',
   '4': 'P',
+  p: 'P',
+  n: 'N',
 };
 
 function normalizeKey(event: KeyboardEvent): string {
@@ -41,14 +45,13 @@ export class KeyboardInputAdapter implements InputAdapter {
   private readonly target: EventTarget | null;
   private readonly preventDefault: boolean;
   private readonly bindings: Array<{ target: EventTarget; type: string; handler: EventListener }> = [];
-  private gear: GearPosition;
   private disposed = false;
 
   constructor(options: KeyboardInputAdapterOptions = {}) {
     const fallback = typeof window !== 'undefined' ? window : null;
     this.target = options.target ?? fallback;
     this.preventDefault = options.preventDefault ?? true;
-    this.gear = options.initialGear ?? 'D';
+    if (options.initialGear) gearStore.set(options.initialGear);
 
     if (!this.target) return;
     this.bind(this.target, 'keydown', this.onKeyDown as EventListener);
@@ -56,13 +59,14 @@ export class KeyboardInputAdapter implements InputAdapter {
     this.bind(this.target, 'blur', this.onBlur as EventListener);
   }
 
-  /** Currently selected gear. */
+  /** Currently selected gear (shared store). */
   get currentGear(): GearPosition {
-    return this.gear;
+    return gearStore.gear;
   }
 
   getState(): GameInputState {
-    const driveAllowed = this.gear === 'D' || this.gear === 'R';
+    const gear = gearStore.gear;
+    const driveAllowed = gear === 'D' || gear === 'R';
     const throttle = driveAllowed && this.hasAny(THROTTLE_KEYS) ? 1 : 0;
     const brake = driveAllowed && this.hasAny(BRAKE_KEYS) ? 1 : 0;
 
@@ -76,8 +80,9 @@ export class KeyboardInputAdapter implements InputAdapter {
       throttle,
       brake,
       steer: clampNumber(steer, -1, 1),
-      reverse: this.gear === 'R',
+      reverse: gear === 'R',
       horn: this.hasAny(HORN_KEYS),
+      gear,
     };
   }
 
@@ -104,10 +109,10 @@ export class KeyboardInputAdapter implements InputAdapter {
     const isGearKey = key in GEAR_KEYS && !this.pressed.has(key);
     if (isGearKey) {
       const gear = GEAR_KEYS[key];
-      if (gear) this.gear = gear;
+      if (gear) gearStore.set(gear);
     }
-    if (REVERSE_KEYS.has(key)) {
-      this.gear = 'R';
+    if (REVERSE_KEYS.has(key) && !this.pressed.has(key)) {
+      gearStore.set(gearStore.gear === 'R' ? 'D' : 'R');
     }
     this.pressed.add(key);
     if (this.preventDefault && this.isGameplayKey(key)) event.preventDefault();

@@ -1,5 +1,6 @@
 import type { GameInputState, GearPosition, InputAdapter } from './types';
 import { clampNumber } from './types';
+import { gearStore } from './gearStore';
 
 const STYLE_ID = 'park-input-styles';
 
@@ -226,6 +227,31 @@ export interface TouchInputAdapterOptions {
 type HoldAction = 'gas' | 'brake' | 'horn';
 const GEARS: readonly GearPosition[] = ['D', 'R', 'N', 'P'];
 
+let toastEl: HTMLElement | null = null;
+let toastTimer: number | null = null;
+
+/** Small transient notice (e.g. "Önce dur" when swapping gear while moving). */
+function showToast(text: string, ms = 1400): void {
+  if (typeof document === 'undefined') return;
+  if (!toastEl) {
+    toastEl = document.createElement('div');
+    toastEl.setAttribute('data-gear-toast', '');
+    toastEl.style.cssText =
+      'position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 96px);transform:translateX(-50%);' +
+      'padding:8px 16px;border-radius:999px;background:rgba(12,15,19,0.9);color:#ffd9c6;' +
+      'border:1px solid rgba(255,107,53,0.6);font:700 13px system-ui,sans-serif;' +
+      'pointer-events:none;z-index:120;opacity:0;transition:opacity 0.15s;';
+    document.body.appendChild(toastEl);
+  }
+  toastEl.textContent = text;
+  toastEl.style.opacity = '1';
+  if (toastTimer !== null) window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => {
+    toastTimer = null;
+    if (toastEl) toastEl.style.opacity = '0';
+  }, ms);
+}
+
 function injectStyles(): void {
   if (typeof document === 'undefined') return;
   if (document.getElementById(STYLE_ID)) return;
@@ -252,12 +278,14 @@ export class TouchInputAdapter implements InputAdapter {
   private readonly ownedNodes: HTMLElement[] = [];
   private readonly bindings: Array<{ target: EventTarget; type: string; handler: EventListener }> = [];
 
-  private gear: GearPosition;
   private held: Record<HoldAction, boolean> = { gas: false, brake: false, horn: false };
   private steerValue = 0;
   private steerPointerId: number | null = null;
   private steerStartX = 0;
   private disposed = false;
+  /** Live speed provider used to gate R<->D (null = always allowed). */
+  private speedProvider: (() => number) | null = null;
+  private unsubGear: (() => void) | null = null;
 
   private steerElement: HTMLElement | null = null;
   private wheelRotor: HTMLElement | null = null;
@@ -265,7 +293,7 @@ export class TouchInputAdapter implements InputAdapter {
   constructor(options: TouchInputAdapterOptions = {}) {
     this.steerRangePx = Math.max(24, options.steerRangePx ?? 110);
     this.deadzone = clampNumber(options.deadzone ?? 0.08, 0, 0.9);
-    this.gear = options.gear ?? 'D';
+    if (options.gear) gearStore.set(options.gear);
 
     const doc = typeof document !== 'undefined' ? document : null;
     this.container = options.container ?? doc?.body ?? null;
@@ -282,25 +310,51 @@ export class TouchInputAdapter implements InputAdapter {
     }
   }
 
-  /** Currently selected gear. */
+  /** Currently selected gear (shared store). */
   get currentGear(): GearPosition {
-    return this.gear;
+    return gearStore.gear;
   }
 
-  /** Programmatic gear change (also used by keyboard adapter later). */
+  /** Programmatic gear change (keyboard/menu also route through here). */
   setGear(gear: GearPosition): void {
-    if (!GEARS.includes(gear)) return;
-    this.gear = gear;
+    this.requestGear(gear);
+  }
+
+  /** Speed source for the R<->D rule (`km/h`-like, 0 = stopped). */
+  setSpeedProvider(provider: (() => number) | null): void {
+    this.speedProvider = provider;
+  }
+
+  /**
+   * Gear selection rule: P and N are always available; D<->R needs a stop
+   * (a toast explains the refusal instead of silently swallowing the tap).
+   */
+  private requestGear(gear: GearPosition): boolean {
+    if (!GEARS.includes(gear)) return false;
+    const current = gearStore.gear;
+    if (gear === current) return true;
+    const swapDirection = (current === 'D' && gear === 'R') || (current === 'R' && gear === 'D');
+    if (swapDirection) {
+      const speed = Math.abs(this.speedProvider?.() ?? 0);
+      if (speed > 1.5) {
+        showToast('Önce dur');
+        return false;
+      }
+    }
+    gearStore.set(gear);
+    return true;
   }
 
   getState(): GameInputState {
-    const driveAllowed = this.gear === 'D' || this.gear === 'R';
+    const gear = gearStore.gear;
+    const driveAllowed = gear === 'D' || gear === 'R';
     return {
       throttle: driveAllowed && this.held.gas ? 1 : 0,
       brake: driveAllowed && this.held.brake ? 1 : 0,
       steer: clampNumber(this.steerValue, -1, 1),
-      reverse: this.gear === 'R',
+      reverse: gear === 'R',
       horn: this.held.horn,
+      gear,
     };
   }
 
@@ -311,6 +365,8 @@ export class TouchInputAdapter implements InputAdapter {
       binding.target.removeEventListener(binding.type, binding.handler);
     }
     this.bindings.length = 0;
+    this.unsubGear?.();
+    this.unsubGear = null;
     for (const node of this.ownedNodes) node.remove();
     this.ownedNodes.length = 0;
     this.held = { gas: false, brake: false, horn: false };
@@ -408,7 +464,7 @@ export class TouchInputAdapter implements InputAdapter {
       button.setAttribute('data-input', `gear-${gear.toLowerCase()}`);
       button.setAttribute('data-gear', gear);
       button.setAttribute('aria-label', `gear ${gear}`);
-      button.setAttribute('aria-pressed', gear === this.gear ? 'true' : 'false');
+      button.setAttribute('aria-pressed', gear === gearStore.gear ? 'true' : 'false');
       button.textContent = gear;
       group.appendChild(button);
     }
@@ -437,16 +493,38 @@ export class TouchInputAdapter implements InputAdapter {
     this.bindHold(root, 'brake');
     this.bindHold(root, 'horn');
 
+    // Gear buttons fire on pointerdown (works with a second finger while the
+    // wheel/gas is held) and use pointer capture so a slide-off still counts.
     for (const gear of GEARS) {
       const node = root.querySelector<HTMLElement>(`[data-input="gear-${gear.toLowerCase()}"]`);
-      if (node) {
-        this.bind(node, 'click', (event) => {
+      if (!node) continue;
+      this.bind(node, 'pointerdown', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const pointer = event as PointerEvent;
+        if (typeof pointer.pointerId === 'number') {
+          try {
+            node.setPointerCapture(pointer.pointerId);
+          } catch {
+            /* capture is best-effort */
+          }
+        }
+        this.requestGear(gear);
+      });
+      // Keyboard/assistive activation (Enter/Space) still selects the gear.
+      this.bind(node, 'keydown', (event) => {
+        const key = (event as KeyboardEvent).key;
+        if (key === 'Enter' || key === ' ') {
           event.preventDefault();
-          this.setGear(gear);
-          this.syncGearButtons(root);
-        });
-      }
+          this.requestGear(gear);
+        }
+      });
     }
+
+    // Keep every gear badge in sync with the single shared gear state.
+    this.unsubGear?.();
+    this.unsubGear = gearStore.subscribe(() => this.syncGearButtons(root));
+    this.syncGearButtons(root);
 
     const steer = this.steerElement;
     if (steer) {
@@ -546,9 +624,10 @@ export class TouchInputAdapter implements InputAdapter {
   }
 
   private syncGearButtons(root: HTMLElement): void {
+    const current = gearStore.gear;
     for (const gear of GEARS) {
       const node = root.querySelector<HTMLElement>(`[data-input="gear-${gear.toLowerCase()}"]`);
-      node?.setAttribute('aria-pressed', gear === this.gear ? 'true' : 'false');
+      node?.setAttribute('aria-pressed', gear === current ? 'true' : 'false');
     }
   }
 
