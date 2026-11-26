@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "id": "suv_twodoor",
+  "name": "2 Kapı Arazi",
+  "model": "car_suv2",
+  "collider": {
+    "type": "box",
+    "centerOffset": [0, 0.75, 0],
+    "size": [1.85, 1.5, 4.3]
+  },
+  "handling": {
+    "maxSpeed": 155,
+    "accel": 62,
+    "brake": 88,
+    "steerRate": 1.25,
+    "steerResponse": 8,
+    "drag": 0.21,
+    "rollFriction": 4.8,
+    "turnRadius": 5.4
+  },
+  "skinTargets": {
+    "body": ["body", "Body", "car_body"],
+    "wheels": ["wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"]
+  },
+  "camera": {
+    "distance": 7.8,
+    "height": 3.6,
+    "lookAhead": 3.4,
+    "fov": 61
+  },
+  "placeholder": false
+}

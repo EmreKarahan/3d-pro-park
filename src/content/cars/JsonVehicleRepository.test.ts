@@ -56,12 +56,19 @@ describe('JsonVehicleRepository', () => {
     expect(sport!.handling.turnRadius).toBeLessThan(compact!.handling.turnRadius);
   });
 
-  it('lists every bundled vehicle', async () => {
+  it('lists every bundled vehicle (all six authored models)', async () => {
     const repository = new JsonVehicleRepository();
 
     const ids = (await repository.listVehicles()).map((def) => def.id).sort();
 
-    expect(ids).toEqual(['compact_green_sedan', 'sport_red']);
+    expect(ids).toEqual([
+      'compact_green_sedan',
+      'pickup_tarp',
+      'sport_red',
+      'suv_4door',
+      'suv_twodoor',
+      'truck_cargo',
+    ]);
   });
 
   it('throws with a dotted path when a handling field is missing', () => {

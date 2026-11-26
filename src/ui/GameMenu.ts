@@ -357,9 +357,22 @@ export class GameMenu {
     this.bodyEl.appendChild(hint);
   }
 
-  /** Garage gating: cheapest car is free, the sport car needs 6 stars. */
+  /** Garage gating: the compact is free, better cars need stars. */
   private starsRequiredFor(vehicle: VehicleDef): number {
-    return vehicle.id === 'sport_red' ? 6 : 0;
+    switch (vehicle.id) {
+      case 'sport_red':
+        return 6;
+      case 'suv_4door':
+        return 9;
+      case 'suv_twodoor':
+        return 12;
+      case 'pickup_tarp':
+        return 15;
+      case 'truck_cargo':
+        return 18;
+      default:
+        return 0;
+    }
   }
 
   private async selectVehicle(vehicleId: string): Promise<void> {

@@ -130,6 +130,94 @@ export const ASSET_MANIFEST: AssetManifest = Object.freeze<AssetManifest>({
         horn: 'snd_horn',
       },
     },
+
+    /** Pickup with tarp (referenced by `pickup_tarp.json`). */
+    car_pickup: {
+      path: '/assets/models/cars/FREE_PICKUP_TARP_01.glb',
+      format: 'glb',
+      scale: 1,
+      modelRotationY: Math.PI,
+      placeholder: false,
+      collider: {
+        type: 'box',
+        centerOffset: [0, 0.75, 0],
+        size: [1.85, 1.5, 4.3],
+      },
+      skinTargets: {
+        body: ['body', 'Body', 'car_body'],
+        wheels: ['wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr'],
+      },
+      audio: {
+        engine: 'snd_engine_hero',
+        horn: 'snd_horn',
+      },
+    },
+
+    /** Cargo truck (referenced by `truck_cargo.json`). */
+    car_truck: {
+      path: '/assets/models/cars/FREE_TRUCK_01.glb',
+      format: 'glb',
+      scale: 1,
+      modelRotationY: Math.PI,
+      placeholder: false,
+      collider: {
+        type: 'box',
+        centerOffset: [0, 0.75, 0],
+        size: [1.85, 1.5, 4.3],
+      },
+      skinTargets: {
+        body: ['body', 'Body', 'car_body'],
+        wheels: ['wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr'],
+      },
+      audio: {
+        engine: 'snd_engine_hero',
+        horn: 'snd_horn',
+      },
+    },
+
+    /** 4-door SUV (referenced by `suv_4door.json`). */
+    car_suv4: {
+      path: '/assets/models/cars/SUV_4DOOR_01.glb',
+      format: 'glb',
+      scale: 1,
+      modelRotationY: Math.PI,
+      placeholder: false,
+      collider: {
+        type: 'box',
+        centerOffset: [0, 0.75, 0],
+        size: [1.85, 1.5, 4.3],
+      },
+      skinTargets: {
+        body: ['body', 'Body', 'car_body'],
+        wheels: ['wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr'],
+      },
+      audio: {
+        engine: 'snd_engine_hero',
+        horn: 'snd_horn',
+      },
+    },
+
+    /** 2-door off-road SUV (referenced by `suv_twodoor.json`). */
+    car_suv2: {
+      path: '/assets/models/props/SUV_CAR_01.glb',
+      format: 'glb',
+      scale: 1,
+      modelRotationY: Math.PI,
+      placeholder: false,
+      collider: {
+        type: 'box',
+        centerOffset: [0, 0.75, 0],
+        size: [1.85, 1.5, 4.3],
+      },
+      skinTargets: {
+        body: ['body', 'Body', 'car_body'],
+        wheels: ['wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr'],
+      },
+      audio: {
+        engine: 'snd_engine_hero',
+        horn: 'snd_horn',
+      },
+    },
   },
   props: {
     /** Parked SUV prop used by `parked_sedan` prefabs in map data. */

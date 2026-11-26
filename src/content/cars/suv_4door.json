@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "id": "suv_4door",
+  "name": "4 Kapı SUV",
+  "model": "car_suv4",
+  "collider": {
+    "type": "box",
+    "centerOffset": [0, 0.75, 0],
+    "size": [1.85, 1.5, 4.3]
+  },
+  "handling": {
+    "maxSpeed": 165,
+    "accel": 66,
+    "brake": 92,
+    "steerRate": 1.2,
+    "steerResponse": 8,
+    "drag": 0.2,
+    "rollFriction": 4.6,
+    "turnRadius": 5.8
+  },
+  "skinTargets": {
+    "body": ["body", "Body", "car_body"],
+    "wheels": ["wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"]
+  },
+  "camera": {
+    "distance": 8,
+    "height": 3.6,
+    "lookAhead": 3.4,
+    "fov": 61
+  },
+  "placeholder": false
+}

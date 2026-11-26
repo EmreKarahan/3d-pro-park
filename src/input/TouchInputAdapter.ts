@@ -13,52 +13,48 @@ const INPUT_STYLES = `
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
-  padding:
-    calc(env(safe-area-inset-top, 0px) + 12px)
-    calc(env(safe-area-inset-right, 0px) + 12px)
-    calc(env(safe-area-inset-bottom, 0px) + 12px)
-    calc(env(safe-area-inset-left, 0px) + 12px);
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
   font-family: system-ui, -apple-system, sans-serif;
-}
-.park-input-cluster {
-  display: flex;
-  gap: 10px;
-  align-items: flex-end;
-  pointer-events: none;
 }
 .park-input-btn {
   pointer-events: auto;
   touch-action: none;
-  min-width: 64px;
-  min-height: 64px;
-  border-radius: 18px;
+  width: 78px;
+  height: 88px;
+  border-radius: 22px;
   border: 1px solid rgba(255, 255, 255, 0.35);
   background: rgba(20, 22, 28, 0.55);
   color: #fff;
   font-size: 14px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
+  font-weight: 800;
+  letter-spacing: 0.04em;
   display: flex;
   align-items: center;
   justify-content: center;
   backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   -webkit-tap-highlight-color: transparent;
 }
-.park-input-btn:active { background: rgba(255, 107, 53, 0.75); }
-.park-input-btn[data-input="horn"] { min-width: 56px; min-height: 56px; border-radius: 50%; }
+.park-input-btn[data-input="gas"] {
+  height: 108px;
+  background: rgba(21, 92, 58, 0.66);
+  border-color: rgba(52, 211, 153, 0.65);
+}
+.park-input-btn[data-input="gas"]:active { background: rgba(34, 197, 94, 0.9); }
+.park-input-btn[data-input="brake"] {
+  background: rgba(108, 32, 36, 0.66);
+  border-color: rgba(248, 113, 113, 0.65);
+}
+.park-input-btn[data-input="brake"]:active { background: rgba(239, 68, 68, 0.9); }
 
-/* --- steering wheel ------------------------------------------------------ */
+/* --- steering wheel (bottom left) --------------------------------------- */
 .park-input-wheel {
   pointer-events: auto;
   touch-action: none;
   position: absolute;
   left: calc(env(safe-area-inset-left, 0px) + 14px);
   bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
-  width: 140px;
-  height: 140px;
+  width: 148px;
+  height: 148px;
   border-radius: 50%;
   display: flex;
   align-items: center;
@@ -105,16 +101,33 @@ const INPUT_STYLES = `
   height: 44px;
   transform: rotate(90deg);
 }
-.park-input-wheel__hub {
+/* Horn pad sits in the middle of the wheel, exactly like a real steering wheel. */
+.park-input-wheel__horn {
+  pointer-events: auto;
+  touch-action: none;
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 42px;
-  height: 42px;
-  margin: -21px 0 0 -21px;
+  width: 58px;
+  height: 58px;
+  margin: -29px 0 0 -29px;
   border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.6);
   background: linear-gradient(160deg, #3d4654, #1b2028);
-  border: 2px solid rgba(255, 255, 255, 0.55);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+  -webkit-tap-highlight-color: transparent;
+}
+.park-input-wheel__horn:active {
+  background: #ff6b35;
+  color: #14171c;
+  border-color: #ffd0b8;
 }
 .park-input-wheel__marker {
   position: absolute;
@@ -138,11 +151,17 @@ const INPUT_STYLES = `
   text-transform: uppercase;
 }
 
-/* Gears sit to the right of the wheel, vertically stacked. */
-.park-input-gears {
+/* Right-hand controls: gears, then brake, then gas (left -> right). */
+.park-input-right {
   position: absolute;
-  left: calc(env(safe-area-inset-left, 0px) + 166px);
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 76px);
+  right: calc(env(safe-area-inset-right, 0px) + 14px);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  pointer-events: none;
+}
+.park-input-gears {
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -151,8 +170,8 @@ const INPUT_STYLES = `
 .park-input-gear {
   pointer-events: auto;
   touch-action: none;
-  width: 44px;
-  height: 44px;
+  width: 46px;
+  height: 42px;
   border-radius: 12px;
   border: 1px solid rgba(255, 255, 255, 0.3);
   background: rgba(20, 22, 28, 0.62);
@@ -161,7 +180,35 @@ const INPUT_STYLES = `
   font-weight: 700;
   -webkit-tap-highlight-color: transparent;
 }
+.park-input-gear[aria-pressed="true"] {
+  background: rgba(59, 130, 246, 0.9);
+  border-color: #bfdbfe;
+}
+.park-input-pedals {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  pointer-events: none;
+}
+
+@media (max-width: 520px) {
+  .park-input-wheel { width: 112px; height: 112px; }
+  .park-input-wheel__rim { inset: 7px; border-width: 6px; }
+  .park-input-wheel__horn { width: 46px; height: 46px; margin: -23px 0 0 -23px; font-size: 8px; }
+  .park-input-wheel__spoke--left,
+  .park-input-wheel__spoke--right { width: 34px; height: 7px; }
+  .park-input-wheel__spoke--down { width: 7px; height: 32px; }
+  .park-input-wheel__hint { bottom: -15px; font-size: 9px; }
+  .park-input-btn { width: 54px; height: 62px; font-size: 11px; border-radius: 14px; }
+  .park-input-btn[data-input="gas"] { height: 78px; }
+  .park-input-gear { width: 34px; height: 31px; font-size: 11px; border-radius: 9px; }
+  .park-input-right { gap: 6px; right: calc(env(safe-area-inset-right, 0px) + 10px); }
+  .park-input-pedals { gap: 6px; }
+  .park-input-gears { gap: 4px; }
+  .park-input-wheel { left: calc(env(safe-area-inset-left, 0px) + 10px); }
+}
 `;
+
 
 export interface TouchInputAdapterOptions {
   /** Element that receives the control overlay. Defaults to `document.body`. */
@@ -281,13 +328,7 @@ export class TouchInputAdapter implements InputAdapter {
 
     const steer = this.buildWheel();
     overlay.appendChild(steer);
-    overlay.appendChild(this.createGearGroup());
-
-    const rightCluster = this.createElement('div', 'park-input-cluster');
-    rightCluster.appendChild(this.createButton('horn', 'HORN', 'park-input-btn'));
-    rightCluster.appendChild(this.createButton('brake', 'BRAKE', 'park-input-btn'));
-    rightCluster.appendChild(this.createButton('gas', 'GAS', 'park-input-btn'));
-    overlay.appendChild(rightCluster);
+    overlay.appendChild(this.createRightControls());
 
     container.appendChild(overlay);
     this.ownedNodes.push(overlay);
@@ -317,7 +358,16 @@ export class TouchInputAdapter implements InputAdapter {
       rotor.appendChild(element);
     }
 
-    rotor.appendChild(this.createElement('div', 'park-input-wheel__hub'));
+    // Horn pad: centre of the wheel, rotates with the rim (button, so it can
+    // be pressed without starting a steering drag).
+    const horn = document.createElement('button');
+    horn.type = 'button';
+    horn.className = 'park-input-wheel__horn';
+    horn.setAttribute('data-input', 'horn');
+    horn.setAttribute('aria-label', 'Korna');
+    horn.textContent = 'KORNA';
+    rotor.appendChild(horn);
+
     rotor.appendChild(this.createElement('div', 'park-input-wheel__marker'));
     wheel.appendChild(rotor);
 
@@ -365,6 +415,18 @@ export class TouchInputAdapter implements InputAdapter {
     return group;
   }
 
+  /** Right-hand controls in reading order: gears, brake, gas. */
+  private createRightControls(): HTMLElement {
+    const right = this.createElement('div', 'park-input-right');
+    right.appendChild(this.createGearGroup());
+
+    const pedals = this.createElement('div', 'park-input-pedals');
+    pedals.appendChild(this.createButton('brake', 'FREN', 'park-input-btn'));
+    pedals.appendChild(this.createButton('gas', 'GAZ', 'park-input-btn'));
+    right.appendChild(pedals);
+    return right;
+  }
+
   // --- events --------------------------------------------------------------
 
   private bindDom(): void {
@@ -401,6 +463,8 @@ export class TouchInputAdapter implements InputAdapter {
     if (!node) return;
 
     const press = (event: Event): void => {
+      // Buttons that live inside the wheel (horn) must not start a steer drag.
+      event.stopPropagation();
       event.preventDefault();
       this.held[action] = true;
       const pointer = event as PointerEvent;

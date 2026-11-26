@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "id": "pickup_tarp",
+  "name": "Kampüs Pickup",
+  "model": "car_pickup",
+  "collider": {
+    "type": "box",
+    "centerOffset": [0, 0.75, 0],
+    "size": [1.85, 1.5, 4.3]
+  },
+  "handling": {
+    "maxSpeed": 150,
+    "accel": 60,
+    "brake": 85,
+    "steerRate": 1.05,
+    "steerResponse": 7,
+    "drag": 0.22,
+    "rollFriction": 5,
+    "turnRadius": 6.4
+  },
+  "skinTargets": {
+    "body": ["body", "Body", "car_body"],
+    "wheels": ["wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"]
+  },
+  "camera": {
+    "distance": 8.2,
+    "height": 3.8,
+    "lookAhead": 3.4,
+    "fov": 60
+  },
+  "placeholder": false
+}

@@ -4,28 +4,223 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 /**
  * Car mesh factory for the 2D road levels.
  *
- * `FREE_CAR_01.glb` is loaded once; every car is an independent clone with its
- * own geometry + paint material, so disposing a level can never corrupt the
- * cached template. The model faces local +X, matching the 2D `angle 0` axis;
- * `rotation.y = -angle` then aligns it exactly like the reference game.
+ * All six authored car models from `assetsofgame/Assets/GlbModels` are loaded
+ * once (shared geometry, cached palette) and instantiated per level:
+ * - body paint comes from the pack's shared palette texture (`BASIC COLOR`),
+ *   recolored exactly like the reference game (green block -> level colour);
+ * - the model is rotated so its own front axle points along local +X, which is
+ *   the 2D `angle 0` axis, and normalized to the 2D footprint (78 x 38 -> 7.8
+ *   x 3.8). `rotation.y = -angle` then aligns it with the physics heading.
+ *
+ * Wheels/doors/lights keep the palette texture, so trim/tires/glass stay
+ * authored instead of turning into flat body colour.
  */
 
-export interface RoadCarInstance {
-  readonly root: THREE.Group;
-  dispose(): void;
-}
+export type RoadCarModelId = 'compact' | 'pickup' | 'truck' | 'sport' | 'suv4' | 'suv2';
+
+/** Models used for traffic (ordered broadly by road presence). */
+export const ROAD_CAR_MODELS: readonly RoadCarModelId[] = [
+  'compact',
+  'suv4',
+  'suv2',
+  'sport',
+  'pickup',
+  'truck',
+];
+
+const MODEL_PATHS: Record<RoadCarModelId, string> = {
+  compact: '/assets/models/cars/FREE_CAR_01.glb',
+  pickup: '/assets/models/cars/FREE_PICKUP_TARP_01.glb',
+  truck: '/assets/models/cars/FREE_TRUCK_01.glb',
+  sport: '/assets/models/cars/SPORT_CAR_01.glb',
+  suv4: '/assets/models/cars/SUV_4DOOR_01.glb',
+  suv2: '/assets/models/props/SUV_CAR_01.glb',
+};
 
 const CAR_LENGTH = 7.8; // 78 * 0.1
-const CAR_BODY_WIDTH = 3.8; // 38 * 0.1
-const CAR_HEIGHT = 1.9;
-const WINDOW_RE = /window|win door/i;
+const CAR_WIDTH = 3.8; // 38 * 0.1
+const MIN_HEIGHT = 1.4;
+const MAX_HEIGHT = 2.8;
 
-let templatePromise: Promise<THREE.Group> | null = null;
-let template: THREE.Group | null = null;
-let needsQuarterTurn = true;
+/** Vehicle definition model key -> road car model. */
+export function roadCarModelForVehicle(modelKey: string | undefined): RoadCarModelId {
+  switch (modelKey) {
+    case 'car_hero':
+      return 'sport';
+    case 'car_pickup':
+      return 'pickup';
+    case 'car_truck':
+      return 'truck';
+    case 'car_suv4':
+      return 'suv4';
+    case 'car_suv2':
+      return 'suv2';
+    case 'car_compact':
+    default:
+      return 'compact';
+  }
+}
+
+/** Player paint per authored model (matches the garage car's identity). */
+export function roadCarPaintForVehicle(modelKey: string | undefined): string {
+  switch (modelKey) {
+    case 'car_hero':
+      return '#d92b2b';
+    case 'car_pickup':
+      return '#12a4b8';
+    case 'car_truck':
+      return '#c2803a';
+    case 'car_suv4':
+      return '#4f6fa8';
+    case 'car_suv2':
+      return '#94852b';
+    case 'car_compact':
+    default:
+      return '#2ea44f';
+  }
+}
+
+/**
+ * Deterministic traffic model for a parked car / mover. Mostly compact cars
+ * and SUVs with the occasional pickup/truck, so tight bays stay believable.
+ */
+export function pickTrafficModel(seed: number): RoadCarModelId {
+  const pool: RoadCarModelId[] = [
+    'compact',
+    'suv4',
+    'compact',
+    'suv2',
+    'sport',
+    'suv4',
+    'pickup',
+    'compact',
+    'truck',
+  ];
+  const index = Math.abs(Math.round(seed)) % pool.length;
+  return pool[index] as RoadCarModelId;
+}
+
+// --- palette recolor (ported from the reference `getCarTexture`) -------------
+
+const PALETTE_SIZE = 512;
+
+/** Color -> recolored palette texture (shared by every car of that colour). */
+const paletteCache = new Map<string, THREE.Texture>();
+/** The pack's embedded palette image (identical in all six GLBs). */
+let paletteImage: CanvasImageSource | null = null;
+
+/** One exact palette colour sampled by the body mesh (8-bit RGB). */
+interface Swatch {
+  r: number;
+  g: number;
+  b: number;
+}
+
+/**
+ * Recolors the paint swatches of the shared palette.
+ *
+ * `swatches` are the exact RGB values the model's body mesh samples (measured
+ * from its UVs), so only body paint is retinted: tires, glass, lamps and
+ * decals keep their authored colours. Shading detail inside a swatch is
+ * preserved by scaling luminance toward the target colour.
+ */
+function recolorPalette(colorHex: string, swatches: readonly Swatch[]): THREE.Texture | null {
+  const image = paletteImage;
+  if (!image || typeof document === 'undefined' || swatches.length === 0) return null;
+
+  const key = `${swatches.map((s) => s.r * 65536 + s.g * 256 + s.b).join('_')}:${colorHex}`;
+  const cached = paletteCache.get(key);
+  if (cached) return cached;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = PALETTE_SIZE;
+  canvas.height = PALETTE_SIZE;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return null;
+
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(image, 0, 0, PALETTE_SIZE, PALETTE_SIZE);
+
+  const target = new THREE.Color(colorHex);
+  // Slightly desaturate: the flat palette swatches would otherwise read as
+  // neon under the bright daylight rig.
+  const targetHsl = { h: 0, s: 0, l: 0 };
+  target.getHSL(targetHsl);
+  target.setHSL(targetHsl.h, targetHsl.s * 0.85, targetHsl.l);
+  const srgb = { r: 0, g: 0, b: 0 };
+  target.getRGB(srgb, THREE.SRGBColorSpace);
+  const targetR = Math.round(Math.min(1, srgb.r) * 255);
+  const targetG = Math.round(Math.min(1, srgb.g) * 255);
+  const targetB = Math.round(Math.min(1, srgb.b) * 255);
+
+  const region = ctx.getImageData(0, 0, PALETTE_SIZE, PALETTE_SIZE);
+  const data = region.data;
+  const TOLERANCE = 26;
+
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i] ?? 0;
+    const g = data[i + 1] ?? 0;
+    const b = data[i + 2] ?? 0;
+
+    let swatch: Swatch | null = null;
+    for (const candidate of swatches) {
+      if (
+        Math.abs(r - candidate.r) <= TOLERANCE &&
+        Math.abs(g - candidate.g) <= TOLERANCE &&
+        Math.abs(b - candidate.b) <= TOLERANCE
+      ) {
+        swatch = candidate;
+        break;
+      }
+    }
+    if (!swatch) continue;
+
+    // Relative brightness inside the swatch -> shaded target paint.
+    const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    const baseLuma = Math.max(8, 0.2126 * swatch.r + 0.7152 * swatch.g + 0.0722 * swatch.b);
+    const factor = Math.min(2.4, Math.max(0.25, luma / baseLuma));
+    data[i] = Math.min(255, Math.round(targetR * factor));
+    data[i + 1] = Math.min(255, Math.round(targetG * factor));
+    data[i + 2] = Math.min(255, Math.round(targetB * factor));
+  }
+  ctx.putImageData(region, 0, 0);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  // glTF UVs assume a top-left origin, so a canvas must not be flipped.
+  texture.flipY = false;
+  texture.magFilter = THREE.NearestFilter;
+  texture.minFilter = THREE.NearestFilter;
+  texture.generateMipmaps = false;
+  texture.needsUpdate = true;
+
+  paletteCache.set(key, texture);
+  return texture;
+}
+
+// --- templates --------------------------------------------------------------
+
+interface CarTemplate {
+  readonly scene: THREE.Group;
+  /** Y rotation that turns the model's own front axle toward +X. */
+  readonly yaw: number;
+  /** Bounding box size after the yaw fix. */
+  readonly size: THREE.Vector3;
+  /** Bounding box centre after the yaw fix. */
+  readonly center: THREE.Vector3;
+  readonly minY: number;
+  /** Exact palette colours sampled by the body mesh (empty = no palette). */
+  readonly paintSwatches: readonly Swatch[];
+  /** True when the primitive stand-in was used. */
+  readonly isPlaceholder: boolean;
+}
+
+const templates = new Map<RoadCarModelId, CarTemplate>();
+let loadPromise: Promise<void> | null = null;
 
 function buildPrimitiveTemplate(): THREE.Group {
   const group = new THREE.Group();
+  group.name = 'primitive-car';
   const body = new THREE.Mesh(
     new THREE.BoxGeometry(3.4, 0.9, 1.7),
     new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.45, metalness: 0.2 }),
@@ -61,103 +256,301 @@ function buildPrimitiveTemplate(): THREE.Group {
   return group;
 }
 
-function loadTemplate(): Promise<THREE.Group> {
-  if (!templatePromise) {
-    const loader = new GLTFLoader();
-    templatePromise = loader
-      .loadAsync('/assets/models/cars/FREE_CAR_01.glb')
-      .then((gltf) => {
-        const scene = gltf.scene;
-        scene.updateMatrixWorld(true);
-        // This asset pack is authored with the car length along local Z.
-        const box = new THREE.Box3().setFromObject(scene);
-        const size = new THREE.Vector3();
-        box.getSize(size);
-        console.info(
-          `[road-car] template size x=${size.x.toFixed(2)} y=${size.y.toFixed(2)} z=${size.z.toFixed(2)}`,
-        );
-        needsQuarterTurn = size.z > size.x * 1.15;
-        template = scene;
-        return scene;
-      })
-      .catch((error) => {
-        console.warn('[road-car] GLB load failed, using primitive fallback', error);
-        const fallback = buildPrimitiveTemplate();
-        needsQuarterTurn = false;
-        template = fallback;
-        templatePromise = Promise.resolve(fallback);
-        return fallback;
-      });
+function wheelWorldCenter(scene: THREE.Object3D, names: ReadonlySet<string>): THREE.Vector3 | null {
+  let found: THREE.Vector3 | null = null;
+  scene.traverse((object) => {
+    if (found) return;
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    // GLTFLoader sanitises node names ("wheel fr" -> "wheel_fr").
+    const name = mesh.name.toLowerCase().replace(/[\s_]+/g, '_');
+    if (!names.has(name)) return;
+    const box = new THREE.Box3().setFromObject(mesh);
+    if (box.isEmpty()) return;
+    found = box.getCenter(new THREE.Vector3());
+  });
+  return found;
+}
+
+/** Rotated bounding box (yaw around Y) of an object at the origin. */
+function rotatedBounds(
+  scene: THREE.Object3D,
+  yaw: number,
+): { size: THREE.Vector3; center: THREE.Vector3; minY: number } {
+  scene.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(scene);
+  const corners = [
+    [box.min.x, box.min.y, box.min.z],
+    [box.min.x, box.min.y, box.max.z],
+    [box.min.x, box.max.y, box.min.z],
+    [box.min.x, box.max.y, box.max.z],
+    [box.max.x, box.min.y, box.min.z],
+    [box.max.x, box.min.y, box.max.z],
+    [box.max.x, box.max.y, box.min.z],
+    [box.max.x, box.max.y, box.max.z],
+  ] as Array<[number, number, number]>;
+
+  const cos = Math.cos(yaw);
+  const sin = Math.sin(yaw);
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const [x, y, z] of corners) {
+    // Three.js Y rotation: x' = x cos + z sin, z' = -x sin + z cos.
+    const rx = x * cos + z * sin;
+    const rz = -x * sin + z * cos;
+    minX = Math.min(minX, rx);
+    maxX = Math.max(maxX, rx);
+    minZ = Math.min(minZ, rz);
+    maxZ = Math.max(maxZ, rz);
+    minY = Math.min(minY, y);
+    maxY = Math.max(maxY, y);
   }
-  return templatePromise;
+
+  return {
+    size: new THREE.Vector3(maxX - minX, maxY - minY, maxZ - minZ),
+    center: new THREE.Vector3((minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2),
+    minY,
+  };
+}
+
+function measureTemplate(scene: THREE.Group, isPlaceholder: boolean): CarTemplate {
+  // 0. Which exact palette colours does this model's body paint use?
+  const paintSwatches = measurePaintSwatches(scene);
+
+  // 1. Front axle minus rear axle = the model's own forward direction.
+  const front = wheelWorldCenter(scene, new Set(['wheel_fl', 'wheel_fr']));
+  const rear = wheelWorldCenter(scene, new Set(['wheel_bl', 'wheel_br', 'wheel_rl', 'wheel_rr']));
+
+  let yaw = 0;
+  if (front && rear) {
+    const fx = front.x - rear.x;
+    const fz = front.z - rear.z;
+    if (Math.hypot(fx, fz) > 1e-5) {
+      // Rotate forward onto +X: theta = atan2(fz, fx).
+      yaw = Math.atan2(fz, fx);
+    }
+  } else {
+    // No named wheels: fall back to the longest horizontal axis.
+    scene.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(scene);
+    const size = new THREE.Vector3();
+    box.getSize(size);
+    if (size.x > size.z) yaw = 0;
+    else if (size.z > size.x) yaw = Math.PI / 2;
+  }
+
+  const bounds = rotatedBounds(scene, yaw);
+  return {
+    scene,
+    yaw,
+    size: bounds.size,
+    center: bounds.center,
+    minY: bounds.minY,
+    paintSwatches,
+    isPlaceholder,
+  };
+}
+
+/**
+ * Exact palette colours the model's body mesh samples through its UVs.
+ *
+ * The pack paints the body with flat swatch colours (one per model: green on
+ * the compact, blue on the sport car, red on the pickup...). Collecting the
+ * most-sampled colours lets the painter retint only those swatches; tires,
+ * glass, lights and decals keep the authored palette.
+ */
+function measurePaintSwatches(scene: THREE.Object3D): Swatch[] {
+  const meshes: THREE.Mesh[] = [];
+  scene.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const name = mesh.name.toLowerCase();
+    // "car_body" / "truck_body" but never a window/glass part.
+    if (!/body/.test(name) || /window|win/.test(name)) return;
+    meshes.push(mesh);
+  });
+  if (meshes.length === 0) return [];
+
+  const canvas = document.createElement('canvas');
+  canvas.width = PALETTE_SIZE;
+  canvas.height = PALETTE_SIZE;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return [];
+
+  const counts = new Map<number, { swatch: Swatch; count: number }>();
+  for (const mesh of meshes) {
+    const material = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as
+      | THREE.MeshStandardMaterial
+      | undefined;
+    const image = material?.map?.image as CanvasImageSource | undefined;
+    const uv = mesh.geometry.getAttribute('uv');
+    if (!image || !uv) continue;
+
+    ctx.clearRect(0, 0, PALETTE_SIZE, PALETTE_SIZE);
+    ctx.drawImage(image, 0, 0, PALETTE_SIZE, PALETTE_SIZE);
+    const pixels = ctx.getImageData(0, 0, PALETTE_SIZE, PALETTE_SIZE).data;
+
+    const step = Math.max(1, Math.floor(uv.count / 900));
+    for (let i = 0; i < uv.count; i += step) {
+      const px = Math.min(PALETTE_SIZE - 1, Math.max(0, Math.round(uv.getX(i) * PALETTE_SIZE)));
+      const py = Math.min(PALETTE_SIZE - 1, Math.max(0, Math.round(uv.getY(i) * PALETTE_SIZE)));
+      const offset = (py * PALETTE_SIZE + px) * 4;
+      const r = pixels[offset] ?? 0;
+      const g = pixels[offset + 1] ?? 0;
+      const b = pixels[offset + 2] ?? 0;
+      // Ignore near-black atlas background and near-grey (glass/trim) pixels.
+      const max = Math.max(r, g, b);
+      const min = Math.min(r, g, b);
+      if (max < 28) continue;
+      if (max - min < 18) continue;
+      // Quantise lightly so neighbouring shades merge into one swatch.
+      const key = (Math.round(r / 8) * 8) * 65536 + (Math.round(g / 8) * 8) * 256 + Math.round(b / 8) * 8;
+      const existing = counts.get(key);
+      if (existing) existing.count += 1;
+      else counts.set(key, { swatch: { r, g, b }, count: 1 });
+    }
+  }
+
+  const ranked = [...counts.values()].sort((a, b) => b.count - a.count);
+  const total = ranked.reduce((sum, entry) => sum + entry.count, 0);
+  const picked: Swatch[] = [];
+  for (const entry of ranked) {
+    // Keep the main paint swatches (>= 4% of body sample hits), max 6.
+    if (picked.length >= 6) break;
+    if (entry.count < Math.max(3, total * 0.04)) break;
+    picked.push(entry.swatch);
+  }
+  return picked;
+}
+
+function extractPalette(scene: THREE.Object3D): void {
+  scene.traverse((object) => {
+    if (paletteImage) return;
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const material of materials) {
+      const map = (material as THREE.MeshStandardMaterial | undefined)?.map;
+      const image = map?.image as CanvasImageSource | undefined;
+      if (image) {
+        paletteImage = image;
+        return;
+      }
+    }
+  });
+}
+
+async function loadModel(id: RoadCarModelId): Promise<void> {
+  const loader = new GLTFLoader();
+  try {
+    const gltf = await loader.loadAsync(MODEL_PATHS[id]);
+    const scene = gltf.scene;
+    scene.updateMatrixWorld(true);
+    extractPalette(scene);
+    const template = measureTemplate(scene, false);
+    templates.set(id, template);
+    console.info(
+      `[road-car] ${id}: yaw=${template.yaw.toFixed(2)} swatches=${template.paintSwatches.length} size=${template.size.x.toFixed(2)}x${template.size.y.toFixed(2)}x${template.size.z.toFixed(2)}`,
+    );
+  } catch (error) {
+    console.warn(`[road-car] "${MODEL_PATHS[id]}" failed to load, using primitive`, error);
+    templates.set(id, measureTemplate(buildPrimitiveTemplate(), true));
+  }
+}
+
+// --- factory ----------------------------------------------------------------
+
+export interface RoadCarOptions {
+  model?: RoadCarModelId;
+  isPlayer?: boolean;
+}
+
+export interface RoadCarInstance {
+  readonly root: THREE.Group;
+  readonly model: RoadCarModelId;
+  dispose(): void;
 }
 
 export class RoadCarFactory {
-  /** Warms the GLB cache (await once per level load). */
+  /** Loads every car model once (await before the first `create()`). */
   async prepare(): Promise<void> {
-    if (template) return;
-    await loadTemplate();
+    if (!loadPromise) {
+      loadPromise = Promise.all(ROAD_CAR_MODELS.map((id) => loadModel(id))).then(() => undefined);
+    }
+    await loadPromise;
   }
 
-  /** Builds one car; requires `prepare()` to have resolved. */
-  create(color: string, isPlayer = false): RoadCarInstance {
-    const source = template;
-    if (!source) throw new Error('[road-car] create() called before prepare()');
+  create(color: string, options: RoadCarOptions = {}): RoadCarInstance {
+    const modelId = options.model ?? 'compact';
+    const template = templates.get(modelId) ?? templates.get('compact');
+    if (!template) throw new Error('[road-car] create() called before prepare()');
 
     const root = new THREE.Group();
-    root.name = 'road-car';
+    root.name = `road-car:${modelId}`;
 
     const orient = new THREE.Group();
-    if (needsQuarterTurn) orient.rotation.y = Math.PI / 2;
+    orient.rotation.y = template.yaw;
 
-    const model = source.clone(true);
+    // Geometry is shared with the template (never disposed per car); only the
+    // materials are per-instance so each car can carry its own paint.
+    const model = template.scene.clone(true);
     orient.add(model);
     root.add(orient);
 
     const bodyColor = new THREE.Color(color);
-    if (isPlayer) bodyColor.offsetHSL(0, 0.05, 0.06);
+    if (options.isPlayer) bodyColor.offsetHSL(0, 0.05, 0.06);
+    const palette =
+      template.paintSwatches.length > 0 && !template.isPlaceholder
+        ? recolorPalette(`#${bodyColor.getHexString()}`, template.paintSwatches)
+        : null;
 
-    const bodyMat = new THREE.MeshStandardMaterial({ color: bodyColor, roughness: 0.45, metalness: 0.25 });
-    const wheelMat = new THREE.MeshStandardMaterial({ color: 0x15191e, roughness: 0.9, metalness: 0 });
-    const glassMat = new THREE.MeshStandardMaterial({ color: 0x22303f, roughness: 0.12, metalness: 0.65 });
-    const trimMat = new THREE.MeshStandardMaterial({ color: 0x2a2e33, roughness: 0.7, metalness: 0.2 });
-    const materials = [bodyMat, wheelMat, glassMat, trimMat];
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: palette ? 0xffffff : bodyColor,
+      map: palette ?? null,
+      roughness: palette ? 0.6 : 0.45,
+      metalness: palette ? 0.15 : 0.25,
+    });
+    bodyMat.name = 'road-car-body';
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0x22303f,
+      roughness: 0.12,
+      metalness: 0.65,
+    });
+    glassMat.name = 'road-car-glass';
+    const materials = [bodyMat, glassMat];
 
     model.traverse((object) => {
       const mesh = object as THREE.Mesh;
       if (!mesh.isMesh) return;
-      mesh.geometry = mesh.geometry.clone();
-      const name = `${mesh.name} ${mesh.parent?.name ?? ''}`;
-      if (/wheel/i.test(name)) mesh.material = wheelMat;
-      else if (WINDOW_RE.test(name)) mesh.material = glassMat;
-      else if (/interior/i.test(name)) mesh.material = trimMat;
-      else mesh.material = bodyMat;
+      const source = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      const isWindow = source.some((material) => /window/i.test(material?.name ?? ''));
+      mesh.material = isWindow ? glassMat : bodyMat;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
     });
 
-    // Normalise: center x/z at origin, bottom on y=0, fit the 2D footprint.
-    orient.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(orient);
-    const size = new THREE.Vector3();
-    box.getSize(size);
-    const center = new THREE.Vector3();
-    box.getCenter(center);
-    root.scale.set(
-      CAR_LENGTH / Math.max(0.0001, size.x),
-      CAR_HEIGHT / Math.max(0.0001, size.y),
-      CAR_BODY_WIDTH / Math.max(0.0001, size.z),
+    // Normalise to the shared 2D footprint; keep the model's own proportions.
+    const length = Math.max(0.0001, template.size.x);
+    const naturalHeight = Math.min(
+      MAX_HEIGHT,
+      Math.max(MIN_HEIGHT, CAR_LENGTH * (template.size.y / length)),
     );
-    orient.position.set(-center.x, -box.min.y, -center.z);
+    root.scale.set(
+      CAR_LENGTH / length,
+      naturalHeight / Math.max(0.0001, template.size.y),
+      CAR_WIDTH / Math.max(0.0001, template.size.z),
+    );
+    orient.position.set(-template.center.x, -template.minY, -template.center.z);
 
     return {
       root,
+      model: modelId,
       dispose: () => {
         for (const material of materials) material.dispose();
-        root.traverse((object) => {
-          const mesh = object as THREE.Mesh;
-          if (mesh.isMesh) mesh.geometry.dispose();
-        });
         root.removeFromParent();
         root.clear();
       },

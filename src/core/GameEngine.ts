@@ -40,7 +40,13 @@ import { testCollisionOBB, vehicleOBB } from '../gameplay/CollisionSystem';
 import { ParkingObjective } from '../gameplay/ParkingObjective';
 import { ScoringSystem, type LevelCompletedPayload } from '../gameplay/ScoringSystem';
 import { StreetScene } from '../rendering/streetScene';
-import { RoadCarFactory, type RoadCarInstance } from '../rendering/RoadCarFactory';
+import {
+  RoadCarFactory,
+  pickTrafficModel,
+  roadCarModelForVehicle,
+  roadCarPaintForVehicle,
+  type RoadCarInstance,
+} from '../rendering/RoadCarFactory';
 import { buildRoadEnvironment } from '../rendering/RoadEnvironment';
 import { RoadCameraRig } from '../rendering/RoadCameraRig';
 import { RoadGameplay } from '../gameplay/RoadGameplay';
@@ -433,30 +439,46 @@ export class GameEngine {
     const carFactory = new RoadCarFactory();
     await carFactory.prepare();
 
+    // The player drives the car selected in the garage (mapped to the authored
+    // GLB); traffic cycles through every authored model for street variety.
+    const playerDef = await this.vehicleRepository.getVehicle(this.vehicleId);
+    const playerModel = roadCarModelForVehicle(playerDef?.model);
+    const playerPaint = roadCarPaintForVehicle(playerDef?.model);
+
     const carInstances: RoadCarInstance[] = [];
-    const player = carFactory.create('#2563eb', true);
+    const player = carFactory.create(playerPaint, { model: playerModel, isPlayer: true });
     carInstances.push(player);
     root.add(player.root);
 
     // Parked cars (same 2D list used by collisions).
-    for (const parked of level.parkedCars) {
-      const instance = carFactory.create(parked.color ?? '#ef4444');
+    level.parkedCars.forEach((parked, parkedIndex) => {
+      const seed =
+        index * 31 +
+        parkedIndex * 17 +
+        Math.round(parked.x / 40) * 7 +
+        Math.round(parked.y / 40) * 13;
+      const instance = carFactory.create(parked.color ?? '#ef4444', {
+        model: pickTrafficModel(seed),
+      });
       instance.root.position.set(to3DX(parked.x), 0, to3DZ(parked.y));
       instance.root.rotation.y = -parked.angle;
       carInstances.push(instance);
       root.add(instance.root);
-    }
+    });
 
     // Moving traffic.
     const moverMeshes: THREE.Object3D[] = [];
-    for (const mover of level.movers) {
-      const instance = carFactory.create(mover.color ?? '#14b8a6');
+    level.movers.forEach((mover, moverIndex) => {
+      const seed = index * 23 + moverIndex * 41 + 5;
+      const instance = carFactory.create(mover.color ?? '#14b8a6', {
+        model: pickTrafficModel(seed),
+      });
       instance.root.position.set(to3DX(mover.x), 0, to3DZ(mover.y));
       instance.root.rotation.y = -mover.angle;
       carInstances.push(instance);
       moverMeshes.push(instance.root);
       root.add(instance.root);
-    }
+    });
 
     // Cones (3D only; collision uses the 2D circles).
     const coneGeo = {

@@ -9,6 +9,10 @@ import type {
 import type { VehicleRepository } from './VehicleRepository';
 import compactGreenSedan from './compact_green_sedan.json';
 import sportRed from './sport_red.json';
+import pickupTarp from './pickup_tarp.json';
+import truckCargo from './truck_cargo.json';
+import suv4Door from './suv_4door.json';
+import suvTwoDoor from './suv_twodoor.json';
 
 /**
  * Vehicle JSON validation + migration (pure, no I/O).
@@ -261,6 +265,10 @@ export function loadVehicleDefinition(raw: unknown): VehicleDef {
 const DEFAULT_VEHICLES: readonly unknown[] = [
   compactGreenSedan as unknown,
   sportRed as unknown,
+  pickupTarp as unknown,
+  truckCargo as unknown,
+  suv4Door as unknown,
+  suvTwoDoor as unknown,
 ];
 
 export interface JsonVehicleRepositoryOptions {

@@ -32,7 +32,7 @@ tabela, ağaç, lamba, çit gibi dekorlar çarpışma listesine **girmez**.
 | `src/content/roads/levels.ts` | Tip güvenli adaptör: `roadLevelFromId`, derin kopya, seviye adları |
 | `src/content/roads/geometry2d.ts` | `getCorners` (merkez bekler), SAT OBB testi, daire-OBB testi |
 | `src/rendering/streetScene.ts` | Asfalt canvas dokusu, kaldırım/bina/park/çit, tabela, ışık, kasis (referans `road_scenery.js`) |
-| `src/rendering/RoadCarFactory.ts` | `FREE_CAR_01.glb`'den araç; +X ön, pivot ortalanmış, 7.8x3.8 |
+| `src/rendering/RoadCarFactory.ts` | `assetsofgame/Assets/GlbModels` araçları (6 model); +X ön, pivot ortalanmış, palet boyası yeniden renklendirilir |
 | `src/rendering/RoadEnvironment.ts` | Gündüz sahnesi: `#c1defe` gökyüzü, sis 0.0032, hemi 0.62 + dir 0.6, çim |
 | `src/rendering/RoadCameraRig.ts` | 4 kamera: takip, kuş bakışı genel, kuş bakışı araç yönlü, izometrik |
 | `src/gameplay/RoadGameplay.ts` | 2B fizik + OBB çarpışma + park hedefi (referans `update()`) |
@@ -79,3 +79,27 @@ görüntüleri üretir; `assets/ornek_haritalar/` ile karşılaştırın.
 - Boş alanda sürükleyerek takip/izometrik kamerayı döndürün.
 - HUD: süre + park ilerleme çubuğu; hedefte 1.4 sn durunca bölüm biter.
 - Çarpışma türü bannera yazılır (bariyer / duba / araç) ve bölüm yeniden başlar.
+
+## Araç modelleri
+
+Altı yazar modeli (`FREE_CAR_01`, `SPORT_CAR_01`, `SUV_4DOOR_01`, `SUV_CAR_01`,
+`FREE_PICKUP_TARP_01`, `FREE_TRUCK_01`) `public/assets/models` altında birebir
+kopyadır ve `RoadCarFactory` bunları yükler:
+
+- Oyuncu arabası garajdaki seçime göre modellenir
+  (`content/cars/*.json` → `model` → GLB).
+- Trafik/park araçları her modele dağıtılır (kompakt/SUV ağırlıklı, az sayıda
+  pickup ve kamyon).
+- Boya, modelin kendi `BASIC COLOR` paletinden UV ile ölçülen gövde
+  swatch'ları yeniden renklendirilerek yapılır; cam, lastik, far ve yazılar
+  authored kalır.
+- Model, kendi ön aksı +X'e bakacak şekilde döndürülür ve 2B gövdeye
+  (78x38 → 7.8x3.8) normalize edilir; yükseklik orantılı kalır.
+
+## Kontroller (dokunmatik)
+
+- Sol altta direksiyon; **korna direksiyonun ortasında** (dönen göbek içinde,
+  basınca direksiyon sürüklemesi başlatmaz).
+- Sağ altta soldan sağa: **vitesler (D/R/N/P)**, **FREN**, **GAZ**.
+- Mobilde (`max-width: 520px`) tüm kontroller küçülür ve ekran kenarına
+  yapışmaz; HUD sağ üstteki kamera düğmesiyle çakışmaz.

@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "id": "truck_cargo",
+  "name": "Kargo Kamyonu",
+  "model": "car_truck",
+  "collider": {
+    "type": "box",
+    "centerOffset": [0, 0.75, 0],
+    "size": [1.85, 1.5, 4.3]
+  },
+  "handling": {
+    "maxSpeed": 120,
+    "accel": 42,
+    "brake": 70,
+    "steerRate": 0.95,
+    "steerResponse": 6,
+    "drag": 0.25,
+    "rollFriction": 5.5,
+    "turnRadius": 7
+  },
+  "skinTargets": {
+    "body": ["body", "Body", "car_body"],
+    "wheels": ["wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"]
+  },
+  "camera": {
+    "distance": 9,
+    "height": 4.2,
+    "lookAhead": 3.6,
+    "fov": 60
+  },
+  "placeholder": false
+}

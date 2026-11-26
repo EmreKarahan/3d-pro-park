@@ -108,7 +108,7 @@ function ensureRoadHud(): RoadHud | null {
     hud = document.createElement('div');
     hud.id = ROAD_HUD_ID;
     hud.style.cssText =
-      'position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 74px);' +
+      'position:absolute;left:50%;top:calc(env(safe-area-inset-top,0px) + 58px);' +
       'transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;' +
       'pointer-events:none;font:700 15px system-ui,sans-serif;color:#fff;' +
       'text-shadow:0 2px 6px rgba(0,0,0,0.55);';
@@ -249,8 +249,10 @@ async function boot(): Promise<void> {
     }
   };
 
+  // The HUD shows the level number, so the boot status only reports problems
+  // (it would otherwise overlap the mobile gear column).
   const updateStatus = (): void => {
-    if (statusEl) statusEl.textContent = `Bölüm ${currentIndex}/${LEVEL_COUNT}`;
+    if (statusEl) statusEl.textContent = '';
   };
   const menu = new GameMenu({
     root: uiRoot,
