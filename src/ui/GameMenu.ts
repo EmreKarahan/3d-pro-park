@@ -2,6 +2,12 @@ import type { GameSettings } from '../settings/types';
 import type { SettingsManager } from '../settings/SettingsManager';
 import type { VehicleDef } from '../content/cars/types';
 import type { LevelRecord, LocalProgressService } from '../progression/LocalProgressService';
+import {
+  ROAD_CAR_INFO,
+  ROAD_CAR_PAINTS,
+  roadCarModelForVehicle,
+  type RoadCarInfo,
+} from '../rendering/RoadCarFactory';
 import { MENU_STYLE_ID, MENU_STYLES } from './menuStyles';
 
 /**
@@ -16,12 +22,14 @@ export type MenuTab = 'levels' | 'garage' | 'settings';
 export interface GameMenuActions {
   /** Start (or resume) the given level. */
   onPlay(levelId: string): void;
-  /** Player picked a different car. */
-  onVehicleSelect(vehicleId: string): Promise<void> | void;
+  /** Player picked a different car (and optionally a paint). */
+  onVehicleSelect(vehicleId: string, color?: string): Promise<void> | void;
   /** A settings value changed (already persisted by the manager). */
   onSettingsChange(settings: Readonly<GameSettings>): void;
   /** Menu opened/closed (used to pause/resume the loop). */
   onVisibilityChange(open: boolean): void;
+  /** Current custom paint for the selected car (null = model default). */
+  getVehicleColor?(): string | null;
 }
 
 export interface GameMenuOptions {
@@ -50,6 +58,44 @@ function injectStyles(): void {
   style.id = MENU_STYLE_ID;
   style.textContent = MENU_STYLES;
   document.head.appendChild(style);
+}
+
+/** Side-profile silhouette paths (100 x 40 box) per body type. */
+const SILHOUETTES: Record<RoadCarInfo['silhouette'], string> = {
+  // Low, long wedge with a rear spoiler.
+  wedge: 'M6,30 L14,24 L30,21 L38,14 L58,12 L70,20 L92,23 L94,27 L92,31 L8,31 Z',
+  // Short hatchback.
+  hatch: 'M10,30 L14,22 L28,14 L64,13 L78,21 L90,24 L90,30 L88,32 L12,32 Z',
+  // Tall 4-door SUV.
+  suv: 'M8,31 L10,21 L24,13 L72,12 L86,20 L92,23 L92,31 L88,33 L10,33 Z',
+  // Boxy off-roader with roof rails.
+  offroad: 'M9,31 L11,19 L24,11 L76,10 L88,18 L92,22 L92,31 L88,33 L10,33 Z',
+  // Pickup: cab + open bed.
+  pickup: 'M8,31 L10,20 L24,12 L52,12 L62,20 L92,22 L92,30 L88,33 L10,33 Z',
+  // Long cargo truck: cab + tall box.
+  truck: 'M6,32 L8,18 L22,10 L88,10 L92,14 L92,31 L90,34 L6,34 Z',
+};
+
+/** Small paintable car preview (SVG, no second WebGL context needed). */
+function carSvg(kind: RoadCarInfo['silhouette'], paint: string): string {
+  const body = SILHOUETTES[kind];
+  const glass =
+    kind === 'truck'
+      ? 'M13,18 L22,12 L30,12 L30,22 L13,22 Z'
+      : kind === 'pickup'
+        ? 'M26,14 L50,14 L58,21 L26,21 Z'
+        : 'M30,15 L62,14 L71,21 L30,21 Z';
+  const wheelY = kind === 'truck' ? 30 : 27;
+  const wheelR = kind === 'truck' ? 4.4 : 5.6;
+  return `
+<svg viewBox="0 0 100 42" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <ellipse cx="50" cy="39" rx="42" ry="3" fill="rgba(0,0,0,0.45)"/>
+  <path d="${body}" fill="${paint}" stroke="rgba(255,255,255,0.55)" stroke-width="0.8"/>
+  <path d="${glass}" fill="rgba(24,36,48,0.85)"/>
+  <circle cx="${kind === 'truck' ? 20 : 26}" cy="${wheelY}" r="${wheelR}" fill="#15191e" stroke="#8b939c" stroke-width="1.1"/>
+  <circle cx="${kind === 'truck' ? 78 : 72}" cy="${wheelY}" r="${wheelR}" fill="#15191e" stroke="#8b939c" stroke-width="1.1"/>
+  <rect x="86" y="24" width="5" height="3" rx="1" fill="#ff3b3b"/>
+</svg>`;
 }
 
 export class GameMenu {
@@ -307,43 +353,71 @@ export class GameMenu {
   private renderGarage(): void {
     const grid = document.createElement('div');
     grid.className = 'park-cars';
-    const totalStars = this.options.progress.totalStars;
 
     for (const vehicle of this.options.vehicles) {
-      const required = this.starsRequiredFor(vehicle);
-      const unlocked = totalStars >= required;
+      const info = ROAD_CAR_INFO[roadCarModelForVehicle(vehicle.model)];
+      const isSelected = vehicle.id === this.currentVehicleId;
+      const paint =
+        (isSelected ? this.options.actions.getVehicleColor?.() : null) ?? info.paint;
 
-      const card = document.createElement('button');
-      card.type = 'button';
+      const card = document.createElement('div');
       card.className = 'park-car';
-      card.setAttribute('aria-pressed', vehicle.id === this.currentVehicleId ? 'true' : 'false');
-      card.disabled = !unlocked;
+      card.setAttribute('role', 'button');
+      card.setAttribute('tabindex', '0');
+      card.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+      card.dataset['vehicleId'] = vehicle.id;
+
+      // --- 3D-ish preview (paintable SVG, spins slowly) -------------------
+      const preview = document.createElement('div');
+      preview.className = 'park-car__preview';
+      preview.innerHTML = carSvg(info.silhouette, paint);
+      card.appendChild(preview);
 
       const name = document.createElement('span');
       name.className = 'park-car__name';
-      name.textContent = vehicle.name;
+      name.textContent = info.label;
+      card.appendChild(name);
 
       const meta = document.createElement('span');
       meta.className = 'park-car__meta';
-      meta.textContent = `${vehicle.handling.maxSpeed} km/s · ${vehicle.handling.accel} ivme · viraj ${vehicle.handling.turnRadius} m`;
-
-      card.appendChild(name);
+      meta.textContent =
+        `${info.length.toFixed(2)} m · ${info.width.toFixed(2)} m · ${info.feel}`;
       card.appendChild(meta);
 
-      if (!unlocked) {
-        const badge = document.createElement('span');
-        badge.className = 'park-car__badge';
-        badge.textContent = `🔒 ${required} yıldız`;
-        card.appendChild(badge);
-      } else if (vehicle.id === this.currentVehicleId) {
+      // --- paint swatches --------------------------------------------------
+      const swatches = document.createElement('div');
+      swatches.className = 'park-car__swatches';
+      for (const swatch of ROAD_CAR_PAINTS) {
+        const dot = document.createElement('button');
+        dot.type = 'button';
+        dot.className = 'park-swatch';
+        dot.style.background = swatch;
+        dot.setAttribute('aria-label', `renk ${swatch}`);
+        dot.setAttribute('aria-pressed', swatch === paint ? 'true' : 'false');
+        dot.addEventListener('click', (event) => {
+          event.stopPropagation();
+          void this.selectVehicle(vehicle.id, swatch);
+        });
+        swatches.appendChild(dot);
+      }
+      card.appendChild(swatches);
+
+      if (isSelected) {
         const badge = document.createElement('span');
         badge.className = 'park-car__badge';
         badge.textContent = 'seçili';
         card.appendChild(badge);
       }
 
-      card.addEventListener('click', () => {
-        void this.selectVehicle(vehicle.id);
+      const choose = (): void => {
+        void this.selectVehicle(vehicle.id, isSelected ? undefined : paint);
+      };
+      card.addEventListener('click', choose);
+      card.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          choose();
+        }
       });
 
       grid.appendChild(card);
@@ -353,31 +427,14 @@ export class GameMenu {
 
     const hint = document.createElement('p');
     hint.className = 'park-hint';
-    hint.textContent = 'Araç seçimi hemen uygulanır ve cihazda saklanır.';
+    hint.textContent =
+      'Tüm araçlar açık: dilediğini seç, rengini değiştir. Seçim cihazda saklanır ve bir sonraki bölümde geçerli olur.';
     this.bodyEl.appendChild(hint);
   }
 
-  /** Garage gating: the compact is free, better cars need stars. */
-  private starsRequiredFor(vehicle: VehicleDef): number {
-    switch (vehicle.id) {
-      case 'sport_red':
-        return 6;
-      case 'suv_4door':
-        return 9;
-      case 'suv_twodoor':
-        return 12;
-      case 'pickup_tarp':
-        return 15;
-      case 'truck_cargo':
-        return 18;
-      default:
-        return 0;
-    }
-  }
-
-  private async selectVehicle(vehicleId: string): Promise<void> {
+  private async selectVehicle(vehicleId: string, color?: string): Promise<void> {
     this.currentVehicleId = vehicleId;
-    await this.options.actions.onVehicleSelect(vehicleId);
+    await this.options.actions.onVehicleSelect(vehicleId, color);
     this.renderBody();
   }
 

@@ -110,9 +110,17 @@ export class RoadCameraRig {
     let lookLerp = 0.16;
 
     if (this.modeIndex === 0) {
+      // Portrait phones have a narrow horizontal FOV, so pull back to keep the
+      // whole car (7.8 units long) framed the same way as on desktop.
+      const portrait = this.camera.aspect < 1 ? Math.min(1.9, 1 / Math.max(0.5, this.camera.aspect)) : 1;
       const followAngle = angle + this.yawOffset;
-      const height = 14 + this.pitchOffset * 18;
-      this.desiredPos.set(carX - Math.cos(followAngle) * 24, height, carZ - Math.sin(followAngle) * 24);
+      const height = (14 + this.pitchOffset * 18) * portrait;
+      const distance = 24 * portrait;
+      this.desiredPos.set(
+        carX - Math.cos(followAngle) * distance,
+        height,
+        carZ - Math.sin(followAngle) * distance,
+      );
       this.desiredLook.set(carX + fx * 6, 1.5, carZ + fz * 6);
     } else if (this.modeIndex === 1) {
       const tanFov = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
@@ -125,7 +133,8 @@ export class RoadCameraRig {
       posLerp = 0.1;
       lookLerp = 0.1;
     } else if (this.modeIndex === 2) {
-      this.desiredPos.set(carX - fx * 6.5, 46, carZ - fz * 6.5);
+      const portrait = this.camera.aspect < 1 ? Math.min(1.6, 1 / Math.max(0.55, this.camera.aspect)) : 1;
+      this.desiredPos.set(carX - fx * 6.5 * portrait, 46 * portrait, carZ - fz * 6.5 * portrait);
       this.desiredLook.set(carX + fx * 2.5, 0, carZ + fz * 2.5);
       posLerp = 0.14;
       lookLerp = 0.18;

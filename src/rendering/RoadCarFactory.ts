@@ -61,23 +61,102 @@ export function roadCarModelForVehicle(modelKey: string | undefined): RoadCarMod
   }
 }
 
-/** Player paint per authored model (matches the garage car's identity). */
+/** Garage metadata per authored model (numbers are the real GLB dimensions). */
+export interface RoadCarInfo {
+  id: RoadCarModelId;
+  label: string;
+  /** Real model length/width/height in metres (from the GLB bounds). */
+  length: number;
+  width: number;
+  height: number;
+  /** One-line driving character for the garage card. */
+  feel: string;
+  /** Default paint used when the player has not chosen one. */
+  paint: string;
+  /** Body profile for the SVG preview: [x, y] pairs in a 100x40 box. */
+  silhouette: 'wedge' | 'hatch' | 'suv' | 'offroad' | 'pickup' | 'truck';
+}
+
+export const ROAD_CAR_INFO: Record<RoadCarModelId, RoadCarInfo> = {
+  sport: {
+    id: 'sport',
+    label: 'Spor Coupe',
+    length: 4.42,
+    width: 2.24,
+    height: 1.15,
+    feel: 'Çok hızlı · keskin direksiyon',
+    paint: '#d92b2b',
+    silhouette: 'wedge',
+  },
+  compact: {
+    id: 'compact',
+    label: 'Kompakt Sedan',
+    length: 3.46,
+    width: 2.18,
+    height: 1.71,
+    feel: 'Dengeli · kolay park',
+    paint: '#2ea44f',
+    silhouette: 'hatch',
+  },
+  suv4: {
+    id: 'suv4',
+    label: '4 Kapı SUV',
+    length: 4.85,
+    width: 2.26,
+    height: 1.85,
+    feel: 'Geniş · orta çeviklik',
+    paint: '#4f6fa8',
+    silhouette: 'suv',
+  },
+  suv2: {
+    id: 'suv2',
+    label: '2 Kapı Arazi',
+    length: 4.45,
+    width: 2.33,
+    height: 2.05,
+    feel: 'Kısa · çevik dönüş',
+    paint: '#94852b',
+    silhouette: 'offroad',
+  },
+  pickup: {
+    id: 'pickup',
+    label: 'Kampüs Pickup',
+    length: 4.3,
+    width: 2.18,
+    height: 2.2,
+    feel: 'Ağır · geniş gövde',
+    paint: '#12a4b8',
+    silhouette: 'pickup',
+  },
+  truck: {
+    id: 'truck',
+    label: 'Kargo Kamyonu',
+    length: 7.58,
+    width: 3.23,
+    height: 3.62,
+    feel: 'En uzun · yavaş dönüş',
+    paint: '#c2803a',
+    silhouette: 'truck',
+  },
+};
+
+/** Paint palette offered in the garage. */
+export const ROAD_CAR_PAINTS: readonly string[] = [
+  '#d92b2b',
+  '#2ea44f',
+  '#2563eb',
+  '#f59e0b',
+  '#a855f7',
+  '#12a4b8',
+  '#ec4899',
+  '#e5e7eb',
+  '#4b5563',
+  '#c2803a',
+];
+
+/** Player paint per authored model (default identity). */
 export function roadCarPaintForVehicle(modelKey: string | undefined): string {
-  switch (modelKey) {
-    case 'car_hero':
-      return '#d92b2b';
-    case 'car_pickup':
-      return '#12a4b8';
-    case 'car_truck':
-      return '#c2803a';
-    case 'car_suv4':
-      return '#4f6fa8';
-    case 'car_suv2':
-      return '#94852b';
-    case 'car_compact':
-    default:
-      return '#2ea44f';
-  }
+  return ROAD_CAR_INFO[roadCarModelForVehicle(modelKey)].paint;
 }
 
 /**

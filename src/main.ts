@@ -171,10 +171,12 @@ async function boot(): Promise<void> {
     shadows: true,
     autoStart: true,
     vehicleId: initialVehicleId,
+    vehicleColor: progress.vehicleColor ?? undefined,
   });
 
   // --- input ---------------------------------------------------------------
   const keyboard = new KeyboardInputAdapter();
+  keyboard.speedProvider = () => engine.currentSpeed / 60;
   engine.inputManager.addAdapter(keyboard);
 
   // --- visuals: apply saved settings (fog/shadow/a11y) ---------------------
@@ -224,6 +226,8 @@ async function boot(): Promise<void> {
   let dragX = 0;
   let dragY = 0;
   container.addEventListener('pointerdown', (event) => {
+    // Never start a camera drag from inside the modal / HUD / controls.
+    if (menu.isOpen) return;
     const target = event.target as HTMLElement | null;
     if (target?.closest('[data-input], .park-hud, .park-menu, button')) return;
     dragPointer = event.pointerId;
@@ -232,6 +236,10 @@ async function boot(): Promise<void> {
   });
   window.addEventListener('pointermove', (event) => {
     if (dragPointer === null || event.pointerId !== dragPointer) return;
+    if (menu.isOpen) {
+      dragPointer = null;
+      return;
+    }
     engine.dragCamera(event.clientX - dragX, event.clientY - dragY);
     dragX = event.clientX;
     dragY = event.clientY;
@@ -268,11 +276,14 @@ async function boot(): Promise<void> {
       onPlay: (levelId) => {
         void playLevel(levelId);
       },
-      onVehicleSelect: async (vehicleId) => {
+      onVehicleSelect: async (vehicleId, color) => {
         await progress.setVehicleId(vehicleId);
+        if (color !== undefined) await progress.setVehicleColor(color);
         await engine.setVehicleId(vehicleId);
+        if (color !== undefined) await engine.setVehicleColor(color);
         menu.setCurrentVehicle(vehicleId);
       },
+      getVehicleColor: () => progress.vehicleColor ?? engine.selectedVehicleColor,
       onSettingsChange: (next) => {
         settingsApplier.apply(next);
       },

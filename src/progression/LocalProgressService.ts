@@ -35,6 +35,7 @@ export class LocalProgressService {
   private profileId: string | null = null;
   private snapshot: ProfileProgress | null = null;
   private selectedVehicle: string | null = null;
+  private selectedColor: string | null = null;
 
   constructor(
     storage: StorageProvider,
@@ -52,6 +53,7 @@ export class LocalProgressService {
       this.profileId = profile.profileId;
       this.snapshot = await this.progress.get(profile.profileId);
       this.selectedVehicle = await this.storage.getItem(STORAGE_KEYS.SELECTED_VEHICLE);
+      this.selectedColor = await this.storage.getItem(STORAGE_KEYS.VEHICLE_COLOR);
     } catch (error) {
       console.warn('[progress] init failed, starting with empty progress', error);
       this.profileId = null;
@@ -133,6 +135,20 @@ export class LocalProgressService {
       await this.storage.setItem(STORAGE_KEYS.SELECTED_VEHICLE, vehicleId);
     } catch (error) {
       console.warn('[progress] could not persist vehicle selection', error);
+    }
+  }
+
+  /** Custom paint for the selected car (`#rrggbb`), or null for the default. */
+  get vehicleColor(): string | null {
+    return this.selectedColor;
+  }
+
+  async setVehicleColor(color: string | null): Promise<void> {
+    this.selectedColor = color;
+    try {
+      await this.storage.setItem(STORAGE_KEYS.VEHICLE_COLOR, color ?? '');
+    } catch (error) {
+      console.warn('[progress] could not persist vehicle colour', error);
     }
   }
 }

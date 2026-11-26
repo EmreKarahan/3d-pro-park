@@ -22,6 +22,8 @@ export const STORAGE_KEYS = Object.freeze({
   PROGRESS_PREFIX: `${STORAGE_NAMESPACE}:progress:`,
   /** Currently selected vehicle id (garage choice). */
   SELECTED_VEHICLE: `${STORAGE_NAMESPACE}:selected-vehicle`,
+  /** Custom paint for the selected vehicle (`#rrggbb`). */
+  VEHICLE_COLOR: `${STORAGE_NAMESPACE}:vehicle-color`,
   /** Local/remote sync bookkeeping (timestamps, dirty flags). */
   SYNC_STATE: `${STORAGE_NAMESPACE}:sync-state`,
 } as const);

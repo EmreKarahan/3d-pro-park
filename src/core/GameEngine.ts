@@ -95,6 +95,8 @@ export interface GameEngineOptions {
   vehicleRepository?: VehicleRepository;
   /** Player vehicle id. Defaults to `sport_red` (hero car, SPORT_CAR_01). */
   vehicleId?: string;
+  /** Custom paint for the player car (`#rrggbb`). Defaults to the model's own. */
+  vehicleColor?: string;
   /** Vehicle model builder. Defaults to a new `VehicleFactory`. */
   vehicleFactory?: VehicleFactory;
   /** Input source. Defaults to an `InputManager` with no adapters. */
@@ -148,6 +150,7 @@ export class GameEngine {
   private readonly input: InputManager;
   private readonly cameraOverrides: Partial<VehicleCameraConfig> | undefined;
   private vehicleId: string;
+  private vehicleColor: string | null;
   private fogEnabled: boolean;
 
   private level: LevelContent | null = null;
@@ -171,6 +174,7 @@ export class GameEngine {
     this.input = options.inputManager ?? new InputManager();
     this.cameraOverrides = options.cameraConfig;
     this.vehicleId = options.vehicleId ?? DEFAULT_VEHICLE_ID;
+    this.vehicleColor = options.vehicleColor ?? null;
     // Fog follows the map unless the player turns it off (settings toggle).
     this.fogEnabled = options.fog ?? true;
     this.levelLoader = options.levelLoader ?? ((levelId) => this.resolveLevel(levelId));
@@ -263,6 +267,19 @@ export class GameEngine {
   async setVehicleId(vehicleId: string): Promise<void> {
     if (vehicleId === this.vehicleId) return;
     this.vehicleId = vehicleId;
+    const levelId = this.level?.levelId;
+    if (levelId) await this.loadLevel(levelId);
+  }
+
+  /** Current player paint (`#rrggbb`, null = model default). */
+  get selectedVehicleColor(): string | null {
+    return this.vehicleColor;
+  }
+
+  /** Changes the player paint and reloads the active level so it applies. */
+  async setVehicleColor(color: string | null): Promise<void> {
+    if (color === this.vehicleColor) return;
+    this.vehicleColor = color;
     const levelId = this.level?.levelId;
     if (levelId) await this.loadLevel(levelId);
   }
@@ -451,7 +468,7 @@ export class GameEngine {
     // GLB); traffic cycles through every authored model for street variety.
     const playerDef = await this.vehicleRepository.getVehicle(this.vehicleId);
     const playerModel = roadCarModelForVehicle(playerDef?.model);
-    const playerPaint = roadCarPaintForVehicle(playerDef?.model);
+    const playerPaint = this.vehicleColor ?? roadCarPaintForVehicle(playerDef?.model);
 
     const carInstances: RoadCarInstance[] = [];
     const player = carFactory.create(playerPaint, { model: playerModel, isPlayer: true, withLights: true });
@@ -544,8 +561,9 @@ export class GameEngine {
     marker.position.set(to3DX(level.target.x), 0.06, to3DZ(level.target.y));
     root.add(marker);
 
-    // Debug collider overlay (`?debugRoad=1` or `?debug=colliders`): red
-    // translucent 2D rectangles built from the SAME arrays physics uses.
+    // Debug collider overlay (`?debug=1` / `?debug=colliders` / `?debugRoad=1`):
+    // semi-transparent red boxes built from the SAME 2D arrays physics uses, so a
+    // ghost collider is immediately visible next to the drawn scenery.
     const params =
       typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
     const debug =
@@ -556,21 +574,30 @@ export class GameEngine {
     const debugMaterial = debug
       ? new THREE.MeshBasicMaterial({ color: 0xff2222, transparent: true, opacity: 0.35, depthWrite: false })
       : null;
-    if (debug && debugMaterial) {
-      for (const w of level.walls) {
-        const mesh = new THREE.Mesh(new THREE.BoxGeometry(w.w * 0.1, 0.6, w.h * 0.1), debugMaterial);
-        mesh.position.set(to3DX(w.x + w.w / 2), 0.3, to3DZ(w.y + w.h / 2));
-        root.add(mesh);
-      }
-      for (const p of level.parkedCars) {
-        const mesh = new THREE.Mesh(new THREE.BoxGeometry((p.w - 2) * 0.1, 0.6, (p.h - 2) * 0.1), debugMaterial);
-        mesh.position.set(to3DX(p.x), 0.3, to3DZ(p.y));
-        mesh.rotation.y = -p.angle;
-        root.add(mesh);
-      }
+    const debugGeometries: THREE.BufferGeometry[] = [];
+    const addDebugBox = (w2d: number, h2d: number, x2d: number, y2d: number, angle = 0, height = 0.6): void => {
+      if (!debugMaterial) return;
+      const geo = new THREE.BoxGeometry(w2d * 0.1, height, h2d * 0.1);
+      debugGeometries.push(geo);
+      const mesh = new THREE.Mesh(geo, debugMaterial);
+      mesh.position.set(to3DX(x2d), 0.3, to3DZ(y2d));
+      mesh.rotation.y = -angle;
+      root.add(mesh);
+    };
+    if (debug) {
+      // Walls: top-left rects -> center for the box.
+      for (const w of level.walls) addDebugBox(w.w, w.h, w.x + w.w / 2, w.y + w.h / 2);
+      // Parked cars: 74x34 collision body (NOT the model bounding box).
+      for (const p of level.parkedCars) addDebugBox(p.w - 2, p.h - 2, p.x, p.y, p.angle);
+      // Movers: same 74x34 body.
+      for (const m of level.movers) addDebugBox(m.w - 2, m.h - 2, m.x, m.y, m.angle);
+      // Cones: collision circles.
       for (const c of level.cones) {
+        if (!debugMaterial) break;
         const radius = (c.r ?? 10) * 0.1;
-        const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, 0.6, 12), debugMaterial);
+        const geo = new THREE.CylinderGeometry(radius, radius, 0.6, 12);
+        debugGeometries.push(geo);
+        const mesh = new THREE.Mesh(geo, debugMaterial);
         mesh.position.set(to3DX(c.x), 0.3, to3DZ(c.y));
         root.add(mesh);
       }
@@ -649,6 +676,7 @@ export class GameEngine {
         markerGeometry.dispose();
         markerMaterial.dispose();
         markerTexture.dispose();
+        for (const geo of debugGeometries) geo.dispose();
         debugMaterial?.dispose();
         released.push('road:cones+marker');
         root.removeFromParent();
