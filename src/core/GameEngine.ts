@@ -22,6 +22,12 @@ import {
 } from '../rendering/VehicleCameraController';
 import { MapBuilder } from '../rendering/MapBuilder';
 import { PropFactory } from '../rendering/PropFactory';
+import { buildStreetEnvironment, buildStreetLevel } from '../rendering/streetLevelBuilder';
+import {
+  getStreetLevel,
+  streetIndexFromMapId,
+  streetToGameMap,
+} from '../content/street/streetLevel';
 import { buildEnvironment } from '../rendering/EnvironmentFactory';
 import { VehicleFactory, type CreatedVehicle } from '../rendering/VehicleFactory';
 import type { MapRepository } from '../content/maps/MapRepository';
@@ -36,7 +42,7 @@ import type { Collider, GameMap } from '../content/maps/types';
 import { InputManager } from '../input/InputManager';
 import type { GameInputState } from '../input/types';
 import { VehicleController } from '../gameplay/VehicleController';
-import { testCollision, vehicleAABB } from '../gameplay/CollisionSystem';
+import { testCollisionOBB, vehicleOBB } from '../gameplay/CollisionSystem';
 import { ParkingObjective } from '../gameplay/ParkingObjective';
 import { ScoringSystem, type LevelCompletedPayload } from '../gameplay/ScoringSystem';
 
@@ -382,11 +388,91 @@ export class GameEngine {
   // --- internals -----------------------------------------------------------
 
   /**
+   * Street level path: 2D layout data -> ported scenery + colliders from the
+   * SAME arrays. Returns `null` when the id is not a street level.
+   */
+  private async buildStreetLevelContent(levelId: string): Promise<LevelContent | null> {
+    const index = streetIndexFromMapId(levelId);
+    if (index === null) return null;
+    const streetLevel = getStreetLevel(index);
+    if (!streetLevel) return null;
+
+    const vehicleDef = await this.vehicleRepository.getVehicle(this.vehicleId);
+    const def = vehicleDef ?? (await this.fallbackVehicleDef());
+
+    const built = buildStreetLevel(levelId, this.rendererHost.renderer.capabilities.getMaxAnisotropy());
+    if (!built) return null;
+
+    const vehicle = await this.vehicleFactory.createVehicle(
+      def,
+      getCarAsset(def.model),
+      this.rendererHost.renderer,
+    );
+    // Street scene is scaled as one block; the player car lives in world units.
+    built.root.add(vehicle.root);
+
+    const map = streetToGameMap(streetLevel, index);
+    const gameplay = this.createGameplay(map, built.colliders, vehicle, def);
+    this.gameplay = gameplay.session;
+
+    const environment = buildStreetEnvironment();
+    const levelEnvironment: LevelEnvironment = {
+      root: environment.root,
+      background: environment.background,
+      fog: null,
+      fogDensity: environment.fogDensity,
+    };
+
+    const levelGameplay: LevelGameplay = {
+      update: (dt, input) => gameplay.update(dt, input),
+      dispose: () => {
+        const labels = gameplay.dispose();
+        this.gameplay = null;
+        return labels;
+      },
+    };
+
+    this.cameraController.configure({
+      distance: def.camera.distance,
+      height: def.camera.height,
+      lookAhead: def.camera.lookAhead,
+      fov: def.camera.fov,
+      ...this.cameraOverrides,
+    });
+
+    return {
+      levelId: map.id,
+      root: built.root,
+      cameraTarget: vehicle.root,
+      colliders: built.colliders,
+      environment: levelEnvironment,
+      gameplay: levelGameplay,
+      update: (fixedDelta) => built.update(fixedDelta),
+      dispose: () => {
+        const released: string[] = [];
+        try {
+          released.push(...levelGameplay.dispose());
+        } catch (error) {
+          console.warn('[engine] street gameplay dispose failed', error);
+        }
+        released.push(...environment.dispose());
+        released.push(...vehicle.dispose());
+        released.push(...built.dispose());
+        return released;
+      },
+    };
+  }
+
+  /**
    * JSON map + prefabs + player vehicle -> `LevelContent` with gameplay.
    * Phase 5's map/collider/environment contract is preserved; the only change
    * is that the primitive player box is replaced by `VehicleFactory` output.
    */
   private async buildJsonLevel(levelId: string): Promise<LevelContent> {
+    // Street levels (1..50) use the 2D layout data + ported scenery renderer.
+    const street = await this.buildStreetLevelContent(levelId);
+    if (street) return street;
+
     const [map, prefabList, vehicleDef] = await Promise.all([
       this.mapRepository.getMap(levelId),
       this.getPrefabs(),
@@ -523,8 +609,8 @@ export class GameEngine {
       // --- collision resolve ------------------------------------------------
       if (session.collisionCooldown > 0) session.collisionCooldown -= dt;
       if (colliderCount > 0 && session.graceRemaining <= 0) {
-        const aabb = vehicleAABB(state.x, state.z, offsetY, size, state.heading);
-        const result = testCollision(aabb, session.colliders);
+        const obb = vehicleOBB(state.x, state.z, offsetY, size, state.heading);
+        const result = testCollisionOBB(obb, session.colliders);
         if (result.hit) {
           // Push out along the surface normal and kill the speed into it.
           state.x += result.normal[0] * result.minPenetration;
@@ -533,6 +619,14 @@ export class GameEngine {
           if (session.collisionCooldown <= 0) {
             session.collisionCooldown = 0.35;
             scoring.addCollision();
+            // Diagnose the exact box that was hit (type + id + rect).
+            console.debug('[collision]', {
+              type: result.tag,
+              id: result.colliderId,
+              normal: result.normal.map((v) => Number(v.toFixed(2))),
+              penetration: Number(result.minPenetration.toFixed(3)),
+              at: [Number(state.x.toFixed(2)), Number(state.z.toFixed(2))],
+            });
             this.events.emit('vehicle:collision', {
               colliderId: result.colliderId,
               tag: result.tag,

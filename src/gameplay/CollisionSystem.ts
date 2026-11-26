@@ -138,6 +138,96 @@ function overlaps(a: AABB, b: AABB): [number, number, number] {
 }
 
 /**
+ * Exact 2D oriented-box (SAT) overlap for two Y-rotated boxes.
+ *
+ * The map is authored with rectangle headings (angled parking, slalom walls),
+ * so an AABB approximation produces false positives at 45°. This is the real
+ * test: 4 separating axes (2 per box) + the Y interval.
+ */
+export function obbOverlap2D(
+  a: OBB,
+  b: OBB,
+): { hit: false } | { hit: true; normal: Vec3Tuple; minPenetration: number } {
+  const ax = Math.cos(a.rotationY);
+  const az = -Math.sin(a.rotationY);
+  const bx = Math.cos(b.rotationY);
+  const bz = -Math.sin(b.rotationY);
+
+  const axes: Array<[number, number]> = [
+    [ax, az],
+    [-az, ax],
+    [bx, bz],
+    [-bz, bx],
+  ];
+
+  const halfAx = a.size[0] / 2;
+  const halfAz = a.size[2] / 2;
+  const halfBx = b.size[0] / 2;
+  const halfBz = b.size[2] / 2;
+
+  const dx = a.center[0] - b.center[0];
+  const dz = a.center[2] - b.center[2];
+
+  let best = Number.POSITIVE_INFINITY;
+  let nx = 0;
+  let nz = 0;
+
+  for (const [ux, uz] of axes) {
+    const ra = halfAx * Math.abs(ax * ux + az * uz) + halfAz * Math.abs(-az * ux + ax * uz);
+    const rb = halfBx * Math.abs(bx * ux + bz * uz) + halfBz * Math.abs(-bz * ux + bx * uz);
+    const distance = Math.abs(dx * ux + dz * uz);
+    const overlap = ra + rb - distance;
+    if (overlap <= 0) return { hit: false };
+    if (overlap < best) {
+      best = overlap;
+      const sign = dx * ux + dz * uz >= 0 ? 1 : -1;
+      nx = ux * sign;
+      nz = uz * sign;
+    }
+  }
+
+  // Vertical interval (rotation about Y never changes it).
+  const raY = a.size[1] / 2;
+  const rbY = b.size[1] / 2;
+  const dy = a.center[1] - b.center[1];
+  const overlapY = raY + rbY - Math.abs(dy);
+  if (overlapY <= 0) return { hit: false };
+  if (overlapY < best) {
+    return { hit: true, normal: [0, dy >= 0 ? 1 : -1, 0], minPenetration: overlapY };
+  }
+
+  return { hit: true, normal: [nx, 0, nz], minPenetration: best };
+}
+
+/** Exact OBB collision against the map's solid colliders (2D SAT). */
+export function testCollisionOBB(
+  vehicle: OBB,
+  worldColliders: readonly Collider[],
+): CollisionResult {
+  let best: CollisionHit | null = null;
+
+  for (const collider of worldColliders) {
+    if (!collider.solid) continue;
+
+    const other = colliderToOBB(collider);
+    const result = obbOverlap2D(vehicle, other);
+    if (!result.hit) continue;
+
+    if (!best || result.minPenetration < best.minPenetration) {
+      best = {
+        hit: true,
+        colliderId: collider.id,
+        normal: result.normal,
+        minPenetration: result.minPenetration,
+        tag: collider.tag,
+      };
+    }
+  }
+
+  return best ?? { hit: false };
+}
+
+/**
  * Finds the deepest (minimum translation) overlap between a vehicle AABB and
  * the map's solid colliders.
  */
@@ -246,4 +336,19 @@ export function vehicleAABB(
     size,
     rotationY: heading,
   });
+}
+
+/** OBB for a vehicle (exact 2D rectangle, used by `testCollisionOBB`). */
+export function vehicleOBB(
+  x: number,
+  z: number,
+  centerOffsetY: number,
+  size: Vec3Tuple,
+  heading: number,
+): OBB {
+  return {
+    center: [x, centerOffsetY, z],
+    size,
+    rotationY: heading,
+  };
 }
