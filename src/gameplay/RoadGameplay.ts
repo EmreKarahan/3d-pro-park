@@ -45,6 +45,10 @@ export interface RoadGameplayOptions {
   onComplete(result: { timeMs: number; collisions: number; stars: number }): void;
   /** Called on every fixed step for HUD (elapsed time in seconds). */
   onTick?(elapsedSeconds: number): void;
+  /** Normalised speed (0..1) + brake pedal, every fixed step (audio). */
+  onDriveState?(speed01: number, braking: boolean): void;
+  /** A crash was detected (audio). */
+  onCrash?(): void;
 }
 
 const REQUIRED_PARK_TIME = 1.4;
@@ -157,6 +161,12 @@ export class RoadGameplay {
     const reversing = gear === 'R' && car.speed < -0.02;
     this.options.carLights?.setLights(brakeLightsOn, reversing);
     this.previousSpeed = car.speed;
+
+    // --- audio hooks -------------------------------------------------------
+    this.options.onDriveState?.(
+      Math.min(1, Math.abs(car.speed) / PHYS.maxSpeed),
+      brake > 0.01,
+    );
 
     // --- steering wheels (visual only) -------------------------------------
     // `car.speed` is distance per fixed step, which is exactly what the wheel
@@ -284,6 +294,7 @@ export class RoadGameplay {
     );
     if (!this.failed) {
       this.failed = true;
+      this.options.onCrash?.();
       this.options.onCollision(kind, detail);
     }
   }

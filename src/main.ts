@@ -11,6 +11,7 @@ import { LocalProgressService } from './progression/LocalProgressService';
 import { levelIdFor } from './progression/UnlockManager';
 import { GameMenu } from './ui/GameMenu';
 import { vehicleRegistry } from './garage/VehicleRegistry';
+import { audioSystem, type AudioSystem } from './audio/AudioSystem';
 
 /**
  * App shell: engine + input + persistent progress + HUD/menu.
@@ -183,10 +184,21 @@ async function boot(): Promise<void> {
       setShadows: (enabled) => engine.setVisuals({ shadows: enabled }),
       setFog: (enabled) => engine.setVisuals({ fog: enabled }),
     },
+    audio: audioSystem,
   });
   settingsApplier.apply(settings.value);
   // Re-apply after a level loads: fog depends on the map's preset.
   engine.events.on('level:loaded', () => settingsApplier.apply(settings.value));
+
+  // --- audio ---------------------------------------------------------------
+  const hornDown = (): void => {
+    void audioSystem.resume();
+    audioSystem.startHorn();
+  };
+  const hornUp = (): void => {
+    audioSystem.stopHorn();
+  };
+  keyboard.hornHandler = (pressed) => (pressed ? hornDown() : hornUp());
 
   const touch = wantsTouchOverlay()
     ? new TouchInputAdapter({ container: document.getElementById('app') ?? container })
@@ -194,8 +206,31 @@ async function boot(): Promise<void> {
   if (touch) {
     // R<->D needs a stop; road speed is in 2D units/s (max ~93 at top speed).
     touch.setSpeedProvider(() => engine.currentSpeed / 60);
+    touch.setHornHandler((pressed) => (pressed ? hornDown() : hornUp()));
     engine.inputManager.addAdapter(touch);
   }
+
+  // Brake squeal + crash thud from the gameplay events.
+  engine.events.on('drive:state', ({ speed01, braking }) => {
+    audioSystem.updateBrake(speed01, braking);
+  });
+  engine.events.on('drive:crash', () => {
+    audioSystem.playCrash();
+  });
+
+  // Any first user gesture unlocks audio (mobile autoplay policy).
+  const unlockOnce = (): void => {
+    void audioSystem.resume();
+  };
+  window.addEventListener('pointerdown', unlockOnce, { once: true, passive: true });
+  window.addEventListener('keydown', unlockOnce, { once: true });
+
+  // Stop all sound when the tab is hidden.
+  const onVisibility = (): void => {
+    if (document.hidden) void audioSystem.suspend();
+    else void audioSystem.resume();
+  };
+  document.addEventListener('visibilitychange', onVisibility);
 
   // --- camera controls (cycle + drag-to-look) ------------------------------
   const camButton = document.createElement('button');
@@ -290,6 +325,8 @@ async function boot(): Promise<void> {
         if (open) {
           clearAdvance();
           engine.stop();
+          audioSystem.stopHorn();
+          audioSystem.updateBrake(0, false);
         } else if (!engine.isDisposed) {
           engine.start();
         }
@@ -426,6 +463,7 @@ async function boot(): Promise<void> {
       touch?.dispose();
       keyboard.dispose();
       engine.dispose();
+      void audioSystem.dispose();
     },
     { once: true },
   );
@@ -433,6 +471,7 @@ async function boot(): Promise<void> {
   (globalThis as { __parkEngine?: GameEngine }).__parkEngine = engine;
   (globalThis as { __parkMenu?: GameMenu }).__parkMenu = menu;
   (globalThis as { __parkProgress?: LocalProgressService }).__parkProgress = progress;
+  (globalThis as { __parkAudio?: AudioSystem }).__parkAudio = audioSystem;
 }
 
 void boot();

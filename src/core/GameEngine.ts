@@ -75,6 +75,10 @@ export type EngineEvents = {
   'road:parking': { levelId: string; progress: number; inside: boolean };
   /** Road levels: current camera mode name. */
   'road:camera': { mode: string };
+  /** Normalised speed + brake state, every fixed step (audio). */
+  'drive:state': { speed01: number; braking: boolean };
+  /** A collision happened this step (audio). */
+  'drive:crash': Record<string, never>;
 };
 
 export interface GameEngineOptions {
@@ -633,6 +637,8 @@ export class GameEngine {
       movers: level.movers,
       carLights: player.lights,
       carWheels: player.wheels,
+      onDriveState: (speed01, braking) => this.events.emit('drive:state', { speed01, braking }),
+      onCrash: () => this.events.emit('drive:crash', {}),
       onCollision: (kind, detail) => {
         const tag = kind === 'wall' ? 'barrier' : kind === 'cone' ? 'cone' : 'vehicle';
         this.events.emit('vehicle:collision', { colliderId: detail, tag, penetration: 0 });
