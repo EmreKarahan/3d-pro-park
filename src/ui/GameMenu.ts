@@ -2,12 +2,8 @@ import type { GameSettings } from '../settings/types';
 import type { SettingsManager } from '../settings/SettingsManager';
 import type { VehicleDef } from '../content/cars/types';
 import type { LevelRecord, LocalProgressService } from '../progression/LocalProgressService';
-import {
-  ROAD_CAR_INFO,
-  ROAD_CAR_PAINTS,
-  roadCarModelForVehicle,
-  type RoadCarInfo,
-} from '../rendering/RoadCarFactory';
+import { GarageScreen } from '../garage/GarageScreen';
+import { vehicleRegistry } from '../garage/VehicleRegistry';
 import { MENU_STYLE_ID, MENU_STYLES } from './menuStyles';
 
 /**
@@ -60,44 +56,6 @@ function injectStyles(): void {
   document.head.appendChild(style);
 }
 
-/** Side-profile silhouette paths (100 x 40 box) per body type. */
-const SILHOUETTES: Record<RoadCarInfo['silhouette'], string> = {
-  // Low, long wedge with a rear spoiler.
-  wedge: 'M6,30 L14,24 L30,21 L38,14 L58,12 L70,20 L92,23 L94,27 L92,31 L8,31 Z',
-  // Short hatchback.
-  hatch: 'M10,30 L14,22 L28,14 L64,13 L78,21 L90,24 L90,30 L88,32 L12,32 Z',
-  // Tall 4-door SUV.
-  suv: 'M8,31 L10,21 L24,13 L72,12 L86,20 L92,23 L92,31 L88,33 L10,33 Z',
-  // Boxy off-roader with roof rails.
-  offroad: 'M9,31 L11,19 L24,11 L76,10 L88,18 L92,22 L92,31 L88,33 L10,33 Z',
-  // Pickup: cab + open bed.
-  pickup: 'M8,31 L10,20 L24,12 L52,12 L62,20 L92,22 L92,30 L88,33 L10,33 Z',
-  // Long cargo truck: cab + tall box.
-  truck: 'M6,32 L8,18 L22,10 L88,10 L92,14 L92,31 L90,34 L6,34 Z',
-};
-
-/** Small paintable car preview (SVG, no second WebGL context needed). */
-function carSvg(kind: RoadCarInfo['silhouette'], paint: string): string {
-  const body = SILHOUETTES[kind];
-  const glass =
-    kind === 'truck'
-      ? 'M13,18 L22,12 L30,12 L30,22 L13,22 Z'
-      : kind === 'pickup'
-        ? 'M26,14 L50,14 L58,21 L26,21 Z'
-        : 'M30,15 L62,14 L71,21 L30,21 Z';
-  const wheelY = kind === 'truck' ? 30 : 27;
-  const wheelR = kind === 'truck' ? 4.4 : 5.6;
-  return `
-<svg viewBox="0 0 100 42" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-  <ellipse cx="50" cy="39" rx="42" ry="3" fill="rgba(0,0,0,0.45)"/>
-  <path d="${body}" fill="${paint}" stroke="rgba(255,255,255,0.55)" stroke-width="0.8"/>
-  <path d="${glass}" fill="rgba(24,36,48,0.85)"/>
-  <circle cx="${kind === 'truck' ? 20 : 26}" cy="${wheelY}" r="${wheelR}" fill="#15191e" stroke="#8b939c" stroke-width="1.1"/>
-  <circle cx="${kind === 'truck' ? 78 : 72}" cy="${wheelY}" r="${wheelR}" fill="#15191e" stroke="#8b939c" stroke-width="1.1"/>
-  <rect x="86" y="24" width="5" height="3" rx="1" fill="#ff3b3b"/>
-</svg>`;
-}
-
 export class GameMenu {
   private readonly options: GameMenuOptions;
   private readonly hud: HTMLElement;
@@ -112,12 +70,11 @@ export class GameMenu {
   private tab: MenuTab = 'levels';
   private open_ = false;
   private currentLevelId: string;
-  private currentVehicleId: string;
+  private garage: GarageScreen | null = null;
 
   constructor(options: GameMenuOptions) {
     this.options = options;
     this.currentLevelId = options.progress.levels()[0]?.levelId ?? 'level_001';
-    this.currentVehicleId = options.currentVehicleId;
 
     injectStyles();
 
@@ -226,6 +183,8 @@ export class GameMenu {
     if (!this.open_) return;
     this.open_ = false;
     this.menu.hidden = true;
+    // Stop the garage preview loop while playing.
+    this.garage?.hide();
     this.options.actions.onVisibilityChange(false);
   }
 
@@ -237,8 +196,7 @@ export class GameMenu {
   }
 
   /** Call after the vehicle changes (garage). */
-  setCurrentVehicle(vehicleId: string): void {
-    this.currentVehicleId = vehicleId;
+  setCurrentVehicle(_vehicleId: string): void {
     if (this.open_) this.renderBody();
   }
 
@@ -284,6 +242,9 @@ export class GameMenu {
   }
 
   private renderBody(): void {
+    // The garage preview owns a WebGL canvas + RAF loop: stop it when another
+    // tab (or the whole menu) is shown so idle frames cost nothing.
+    if (this.tab !== 'garage' || !this.open_) this.garage?.hide();
     this.bodyEl.textContent = '';
     this.titleEl.textContent =
       this.tab === 'levels' ? 'Bölüm Seç' : this.tab === 'garage' ? 'Garaj' : 'Ayarlar';
@@ -351,91 +312,26 @@ export class GameMenu {
   }
 
   private renderGarage(): void {
-    const grid = document.createElement('div');
-    grid.className = 'park-cars';
-
-    for (const vehicle of this.options.vehicles) {
-      const info = ROAD_CAR_INFO[roadCarModelForVehicle(vehicle.model)];
-      const isSelected = vehicle.id === this.currentVehicleId;
-      const paint =
-        (isSelected ? this.options.actions.getVehicleColor?.() : null) ?? info.paint;
-
-      const card = document.createElement('div');
-      card.className = 'park-car';
-      card.setAttribute('role', 'button');
-      card.setAttribute('tabindex', '0');
-      card.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
-      card.dataset['vehicleId'] = vehicle.id;
-
-      // --- 3D-ish preview (paintable SVG, spins slowly) -------------------
-      const preview = document.createElement('div');
-      preview.className = 'park-car__preview';
-      preview.innerHTML = carSvg(info.silhouette, paint);
-      card.appendChild(preview);
-
-      const name = document.createElement('span');
-      name.className = 'park-car__name';
-      name.textContent = info.label;
-      card.appendChild(name);
-
-      const meta = document.createElement('span');
-      meta.className = 'park-car__meta';
-      meta.textContent =
-        `${info.length.toFixed(2)} m · ${info.width.toFixed(2)} m · ${info.feel}`;
-      card.appendChild(meta);
-
-      // --- paint swatches --------------------------------------------------
-      const swatches = document.createElement('div');
-      swatches.className = 'park-car__swatches';
-      for (const swatch of ROAD_CAR_PAINTS) {
-        const dot = document.createElement('button');
-        dot.type = 'button';
-        dot.className = 'park-swatch';
-        dot.style.background = swatch;
-        dot.setAttribute('aria-label', `renk ${swatch}`);
-        dot.setAttribute('aria-pressed', swatch === paint ? 'true' : 'false');
-        dot.addEventListener('click', (event) => {
-          event.stopPropagation();
-          void this.selectVehicle(vehicle.id, swatch);
-        });
-        swatches.appendChild(dot);
-      }
-      card.appendChild(swatches);
-
-      if (isSelected) {
-        const badge = document.createElement('span');
-        badge.className = 'park-car__badge';
-        badge.textContent = 'seçili';
-        card.appendChild(badge);
-      }
-
-      const choose = (): void => {
-        void this.selectVehicle(vehicle.id, isSelected ? undefined : paint);
-      };
-      card.addEventListener('click', choose);
-      card.addEventListener('keydown', (event) => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          choose();
-        }
+    const host = document.createElement('div');
+    this.bodyEl.appendChild(host);
+    if (!this.garage) {
+      this.garage = new GarageScreen({
+        container: host,
+        registry: vehicleRegistry,
+        onSelect: (vehicle, color) => {
+          this.options.actions.onVehicleSelect(vehicle.id, color);
+        },
       });
-
-      grid.appendChild(card);
+    } else {
+      this.garage.attachTo(host);
     }
-
-    this.bodyEl.appendChild(grid);
+    this.garage.show();
 
     const hint = document.createElement('p');
     hint.className = 'park-hint';
     hint.textContent =
-      'Tüm araçlar açık: dilediğini seç, rengini değiştir. Seçim cihazda saklanır ve bir sonraki bölümde geçerli olur.';
+      'Tüm araçlar açık. Oklarla veya kaydırarak gez, rengi seç, SEÇ butonuna bas. Seçim cihazda saklanır ve bir sonraki bölümde geçerli olur.';
     this.bodyEl.appendChild(hint);
-  }
-
-  private async selectVehicle(vehicleId: string, color?: string): Promise<void> {
-    this.currentVehicleId = vehicleId;
-    await this.options.actions.onVehicleSelect(vehicleId, color);
-    this.renderBody();
   }
 
   private renderSettings(): void {
@@ -564,6 +460,8 @@ export class GameMenu {
 
   /** Removes the HUD + menu from the DOM. */
   dispose(): void {
+    this.garage?.dispose();
+    this.garage = null;
     this.hud.remove();
     this.menu.remove();
   }

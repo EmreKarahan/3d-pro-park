@@ -52,6 +52,7 @@ import { buildRoadEnvironment } from '../rendering/RoadEnvironment';
 import { RoadCameraRig } from '../rendering/RoadCameraRig';
 import { RoadGameplay } from '../gameplay/RoadGameplay';
 import { roadLevelFromId, to3DX, to3DZ } from '../content/roads/levels';
+import { vehicleRegistry } from '../garage/VehicleRegistry';
 import type { StreetLevel } from '../content/street/streetLevel';
 
 /** Default player vehicle id (content/cars/<id>.json). Hero = SPORT_CAR_01. */
@@ -473,8 +474,16 @@ export class GameEngine {
     // The player drives the car selected in the garage (mapped to the authored
     // GLB); traffic cycles through every authored model for street variety.
     const playerDef = await this.vehicleRepository.getVehicle(this.vehicleId);
-    const playerModel = roadCarModelForVehicle(playerDef?.model);
-    const playerPaint = this.vehicleColor ?? roadCarPaintForVehicle(playerDef?.model);
+    // Registry ids (garage) are used directly; legacy JSON vehicle ids are
+    // mapped through their `model` key so old saves keep working.
+    const registryVehicle = vehicleRegistry.getVehicle(this.vehicleId);
+    const playerModel = registryVehicle
+      ? this.vehicleId
+      : roadCarModelForVehicle(playerDef?.model);
+    const playerPaint =
+      this.vehicleColor ??
+      registryVehicle?.defaultColor ??
+      roadCarPaintForVehicle(playerDef?.model);
 
     const carInstances: RoadCarInstance[] = [];
     const player = carFactory.create(playerPaint, {

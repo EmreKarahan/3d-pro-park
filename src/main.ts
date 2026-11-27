@@ -10,6 +10,7 @@ import { GameSettingsApplier } from './settings/GameSettingsApplier';
 import { LocalProgressService } from './progression/LocalProgressService';
 import { levelIdFor } from './progression/UnlockManager';
 import { GameMenu } from './ui/GameMenu';
+import { vehicleRegistry } from './garage/VehicleRegistry';
 
 /**
  * App shell: engine + input + persistent progress + HUD/menu.
@@ -17,7 +18,6 @@ import { GameMenu } from './ui/GameMenu';
  * Boot order matters: storage/settings/progress are resolved before the engine
  * so the saved vehicle and level are honoured on the first frame.
  */
-const DEFAULT_VEHICLE_ID = 'compact_green_sedan';
 const ADVANCE_DELAY_MS = 1800;
 
 /** `level_007` -> 7, anything else -> null. */
@@ -157,11 +157,9 @@ async function boot(): Promise<void> {
 
   const vehicleRepository = new JsonVehicleRepository();
   const vehicles = await vehicleRepository.listVehicles();
-  const savedVehicle = progress.vehicleId;
-  const initialVehicleId =
-    savedVehicle && vehicles.some((vehicle) => vehicle.id === savedVehicle)
-      ? savedVehicle
-      : DEFAULT_VEHICLE_ID;
+  // The garage registry owns the selected car + paint (and persists both).
+  const initialVehicleId = vehicleRegistry.getSelected().id;
+  const initialVehicleColor = vehicleRegistry.getColor(initialVehicleId);
 
   // --- engine --------------------------------------------------------------
   const engine = new GameEngine({
@@ -171,7 +169,7 @@ async function boot(): Promise<void> {
     shadows: true,
     autoStart: true,
     vehicleId: initialVehicleId,
-    vehicleColor: progress.vehicleColor ?? undefined,
+    vehicleColor: initialVehicleColor,
   });
 
   // --- input ---------------------------------------------------------------
@@ -283,7 +281,8 @@ async function boot(): Promise<void> {
         if (color !== undefined) await engine.setVehicleColor(color);
         menu.setCurrentVehicle(vehicleId);
       },
-      getVehicleColor: () => progress.vehicleColor ?? engine.selectedVehicleColor,
+      getVehicleColor: () =>
+        vehicleRegistry.getColor(vehicleRegistry.getSelected().id),
       onSettingsChange: (next) => {
         settingsApplier.apply(next);
       },

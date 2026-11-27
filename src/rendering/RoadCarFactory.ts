@@ -1,41 +1,41 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { vehicleRegistry } from '../garage/VehicleRegistry';
 
 /**
  * Car mesh factory for the 2D road levels.
  *
- * All six authored car models from `assetsofgame/Assets/GlbModels` are loaded
- * once (shared geometry, cached palette) and instantiated per level:
- * - body paint comes from the pack's shared palette texture (`BASIC COLOR`),
- *   recolored exactly like the reference game (green block -> level colour);
- * - the model is rotated so its own front axle points along local +X, which is
- *   the 2D `angle 0` axis, and normalized to the 2D footprint (78 x 38 -> 7.8
- *   x 3.8). `rotation.y = -angle` then aligns it with the physics heading.
+ * The vehicle list lives in `src/garage/` (one definition file per car); this
+ * factory only turns those definitions into meshes:
+ * - the model is rotated so its own front axle points along local +X (the 2D
+ *   `angle 0` axis) and normalized to the 2D footprint (78 x 38 -> 7.8 x 3.8);
+ * - body paint is the pack's palette recoloured to the requested colour;
+ * - front wheels get a yaw pivot, all wheels a roll pivot.
  *
- * Wheels/doors/lights keep the palette texture, so trim/tires/glass stay
- * authored instead of turning into flat body colour.
+ * Adding a car therefore needs no change here: register it in
+ * `src/garage/VehicleRegistry.ts`.
  */
 
-export type RoadCarModelId = 'compact' | 'pickup' | 'truck' | 'sport' | 'suv4' | 'suv2';
+/** Vehicle id from the garage registry (e.g. `compact`, `truck`). */
+export type RoadCarModelId = string;
 
-/** Models used for traffic (ordered broadly by road presence). */
-export const ROAD_CAR_MODELS: readonly RoadCarModelId[] = [
-  'compact',
-  'suv4',
-  'suv2',
-  'sport',
-  'pickup',
-  'truck',
-];
+/** Every registered model id. */
+export const ROAD_CAR_MODELS: readonly RoadCarModelId[] = vehicleRegistry
+  .getVehicles()
+  .map((vehicle) => vehicle.id);
 
-const MODEL_PATHS: Record<RoadCarModelId, string> = {
-  compact: '/assets/models/cars/FREE_CAR_01.glb',
-  pickup: '/assets/models/cars/FREE_PICKUP_TARP_01.glb',
-  truck: '/assets/models/cars/FREE_TRUCK_01.glb',
-  sport: '/assets/models/cars/SPORT_CAR_01.glb',
-  suv4: '/assets/models/cars/SUV_4DOOR_01.glb',
-  suv2: '/assets/models/props/SUV_CAR_01.glb',
-};
+/** id -> GLB path, taken from the vehicle definitions (single source). */
+const MODEL_PATHS: Readonly<Record<string, string>> = Object.fromEntries(
+  vehicleRegistry.getVehicles().map((vehicle) => [vehicle.id, vehicle.modelUrl]),
+);
+
+/** Body mesh name per model (exposed for docs/tests; the palette recolor
+ * auto-detects body meshes, so this is informational). */
+export const ROAD_CAR_BODY_MESHES: Readonly<Record<string, string>> = Object.fromEntries(
+  vehicleRegistry.getVehicles().map((vehicle) => [vehicle.id, vehicle.bodyMeshName]),
+);
+
+const DEFAULT_MODEL: RoadCarModelId = ROAD_CAR_MODELS[0] ?? 'compact';
 
 const CAR_LENGTH = 7.8; // 78 * 0.1
 const CAR_WIDTH = 3.8; // 38 * 0.1
@@ -61,102 +61,50 @@ export function roadCarModelForVehicle(modelKey: string | undefined): RoadCarMod
   }
 }
 
-/** Garage metadata per authored model (numbers are the real GLB dimensions). */
+/** Garage metadata per authored model (sourced from the vehicle registry). */
 export interface RoadCarInfo {
   id: RoadCarModelId;
   label: string;
-  /** Real model length/width/height in metres (from the GLB bounds). */
+  /** Real model length/width in metres (from the vehicle definition). */
   length: number;
   width: number;
-  height: number;
   /** One-line driving character for the garage card. */
   feel: string;
   /** Default paint used when the player has not chosen one. */
   paint: string;
-  /** Body profile for the SVG preview: [x, y] pairs in a 100x40 box. */
+  /** Body profile for the 2D silhouette preview. */
   silhouette: 'wedge' | 'hatch' | 'suv' | 'offroad' | 'pickup' | 'truck';
 }
 
-export const ROAD_CAR_INFO: Record<RoadCarModelId, RoadCarInfo> = {
-  sport: {
-    id: 'sport',
-    label: 'Spor Coupe',
-    length: 4.42,
-    width: 2.24,
-    height: 1.15,
-    feel: 'Çok hızlı · keskin direksiyon',
-    paint: '#d92b2b',
-    silhouette: 'wedge',
-  },
-  compact: {
-    id: 'compact',
-    label: 'Kompakt Sedan',
-    length: 3.46,
-    width: 2.18,
-    height: 1.71,
-    feel: 'Dengeli · kolay park',
-    paint: '#2ea44f',
-    silhouette: 'hatch',
-  },
-  suv4: {
-    id: 'suv4',
-    label: '4 Kapı SUV',
-    length: 4.85,
-    width: 2.26,
-    height: 1.85,
-    feel: 'Geniş · orta çeviklik',
-    paint: '#4f6fa8',
-    silhouette: 'suv',
-  },
-  suv2: {
-    id: 'suv2',
-    label: '2 Kapı Arazi',
-    length: 4.45,
-    width: 2.33,
-    height: 2.05,
-    feel: 'Kısa · çevik dönüş',
-    paint: '#94852b',
-    silhouette: 'offroad',
-  },
-  pickup: {
-    id: 'pickup',
-    label: 'Kampüs Pickup',
-    length: 4.3,
-    width: 2.18,
-    height: 2.2,
-    feel: 'Ağır · geniş gövde',
-    paint: '#12a4b8',
-    silhouette: 'pickup',
-  },
-  truck: {
-    id: 'truck',
-    label: 'Kargo Kamyonu',
-    length: 7.58,
-    width: 3.23,
-    height: 3.62,
-    feel: 'En uzun · yavaş dönüş',
-    paint: '#c2803a',
-    silhouette: 'truck',
-  },
+/** Rough body profile per car id (visual preview only). */
+const SILHOUETTES: Readonly<Record<string, RoadCarInfo['silhouette']>> = {
+  sport: 'wedge',
+  compact: 'hatch',
+  suv4: 'suv',
+  suv2: 'offroad',
+  pickup: 'pickup',
+  truck: 'truck',
 };
 
-/** Paint palette offered in the garage. */
-export const ROAD_CAR_PAINTS: readonly string[] = [
-  '#d92b2b',
-  '#2ea44f',
-  '#2563eb',
-  '#f59e0b',
-  '#a855f7',
-  '#12a4b8',
-  '#ec4899',
-  '#e5e7eb',
-  '#4b5563',
-  '#c2803a',
-];
+export const ROAD_CAR_INFO: Readonly<Record<string, RoadCarInfo>> = Object.fromEntries(
+  vehicleRegistry.getVehicles().map((vehicle) => [
+    vehicle.id,
+    {
+      id: vehicle.id,
+      label: vehicle.name,
+      length: vehicle.lengthM,
+      width: vehicle.widthM,
+      feel: vehicle.feel,
+      paint: vehicle.defaultColor,
+      silhouette: SILHOUETTES[vehicle.id] ?? 'hatch',
+    } satisfies RoadCarInfo,
+  ]),
+);
 
 /** Player paint per authored model (default identity). */
 export function roadCarPaintForVehicle(modelKey: string | undefined): string {
-  return ROAD_CAR_INFO[roadCarModelForVehicle(modelKey)].paint;
+  const vehicle = vehicleRegistry.getVehicle(roadCarModelForVehicle(modelKey));
+  return vehicle?.defaultColor ?? '#ffffff';
 }
 
 /**
@@ -164,19 +112,11 @@ export function roadCarPaintForVehicle(modelKey: string | undefined): string {
  * and SUVs with the occasional pickup/truck, so tight bays stay believable.
  */
 export function pickTrafficModel(seed: number): RoadCarModelId {
-  const pool: RoadCarModelId[] = [
-    'compact',
-    'suv4',
-    'compact',
-    'suv2',
-    'sport',
-    'suv4',
-    'pickup',
-    'compact',
-    'truck',
-  ];
+  const preferred = ['compact', 'suv4', 'compact', 'suv2', 'sport', 'suv4', 'pickup', 'compact', 'truck'];
+  const pool = preferred.filter((id) => MODEL_PATHS[id] !== undefined);
+  if (pool.length === 0) return DEFAULT_MODEL;
   const index = Math.abs(Math.round(seed)) % pool.length;
-  return pool[index] as RoadCarModelId;
+  return pool[index] ?? DEFAULT_MODEL;
 }
 
 // --- palette recolor (ported from the reference `getCarTexture`) -------------
@@ -523,8 +463,10 @@ function extractPalette(scene: THREE.Object3D): void {
 
 async function loadModel(id: RoadCarModelId): Promise<void> {
   const loader = new GLTFLoader();
+  const url = MODEL_PATHS[id] ?? vehicleRegistry.getVehicle(id)?.modelUrl;
   try {
-    const gltf = await loader.loadAsync(MODEL_PATHS[id]);
+    if (!url) throw new Error(`no modelUrl registered for "${id}"`);
+    const gltf = await loader.loadAsync(url);
     const scene = gltf.scene;
     scene.updateMatrixWorld(true);
     extractPalette(scene);
@@ -534,7 +476,7 @@ async function loadModel(id: RoadCarModelId): Promise<void> {
       `[road-car] ${id}: yaw=${template.yaw.toFixed(2)} swatches=${template.paintSwatches.length} size=${template.size.x.toFixed(2)}x${template.size.y.toFixed(2)}x${template.size.z.toFixed(2)}`,
     );
   } catch (error) {
-    console.warn(`[road-car] "${MODEL_PATHS[id]}" failed to load, using primitive`, error);
+    console.warn(`[road-car] "${url ?? id}" failed to load, using primitive`, error);
     templates.set(id, measureTemplate(buildPrimitiveTemplate(), true));
   }
 }
@@ -764,6 +706,33 @@ export class RoadCarFactory {
       loadPromise = Promise.all(ROAD_CAR_MODELS.map((id) => loadModel(id))).then(() => undefined);
     }
     await loadPromise;
+  }
+
+  /**
+   * Releases cached models and palette textures.
+   *
+   * Only for a factory that exclusively owns its cache (the garage preview when
+   * it creates its own). The gameplay factory keeps its cache for the session.
+   */
+  disposeCache(): void {
+    for (const template of templates.values()) {
+      template.scene.traverse((object) => {
+        const mesh = object as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        mesh.geometry?.dispose?.();
+        const materials = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
+        for (const material of materials) {
+          (material as THREE.MeshStandardMaterial).map?.dispose?.();
+          material.dispose();
+        }
+      });
+      template.scene.clear();
+    }
+    templates.clear();
+    for (const texture of paletteCache.values()) texture.dispose();
+    paletteCache.clear();
+    paletteImage = null;
+    loadPromise = null;
   }
 
   create(color: string, options: RoadCarOptions = {}): RoadCarInstance {
