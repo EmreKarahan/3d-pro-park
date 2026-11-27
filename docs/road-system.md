@@ -96,6 +96,19 @@ görüntüleri üretir; `assets/ornek_haritalar/` ile karşılaştırın.
   Çarpışma gövdesi tüm araçlarda aynı 74x34.
 - **Menü:** X / Esc kapatır, sekmeler içerik değiştirir, bölüm listesi kaydırılır
   (`100dvh` yüksekliğinde `overflow-y:auto` + `touch-action:pan-y`).
+- **Tekerlekler:** ön tekerlekler direksiyonla döner (`steerPivot.rotation.y =
+  -steerAngle`, lerp 0.25), dört tekerlek hızla yuvarlanır
+  (`rollPivot.rotation.z`, `distance / radius`). Yarıçap modelin bounding
+  box'ından ölçülür; geometri klonlanmaz, `attach()` ile taşınır.
+- **Garaj:** `src/garage/` modülü — tek 3B önizleme sahnesi (`GaragePreview`),
+  ok/sürükleme/kaydırma ile araç geçişi, anlık renk değişimi, SEÇ ile kalıcı
+  seçim. Renderer yalnızca garaj açıkken çalışır, kapanınca dispose edilir.
+  Yeni araç eklemek: `docs/adding-a-vehicle.md`.
+- **Ses:** tamamen sentezlenmiş (`src/audio/AudioSystem.ts`, ses dosyası yok →
+  `docs/audio-licenses.md`). Korna basılı tuttukça çalar (kısa dokunuşta en az
+  120 ms), hız > %30 fren yapınca gıcırtı, çarpmada tok bir darbe. Ayarlar'da
+  Ses Açık/Kapalı + ses seviyesi kaydırıcısı (`localStorage`). Menü açılınca ve
+  sekme gizlenince ses susar; ilk dokunuşta `resume()` (mobil politikası).
 
 ## Araç modelleri
 

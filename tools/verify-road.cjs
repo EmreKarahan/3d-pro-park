@@ -148,9 +148,99 @@ function levelId(n) {
     if (rect.w < 44 || rect.h < 44) failures.push(`gear ${rect.gear} too small: ${rect.w}x${rect.h}`);
   }
 
+  // wheels: 2 front steer pivots + 4 roll pivots that react to input.
+  const wheels = await page.evaluate(async () => {
+    const engine = window.__parkEngine;
+    const read = () => {
+      const out = { steer: [], roll: [] };
+      engine.currentLevel.root.traverse((o) => {
+        if (typeof o.name !== 'string') return;
+        if (o.name.startsWith('wheel-steer:')) out.steer.push(Number(o.rotation.y.toFixed(2)));
+        if (o.name.startsWith('wheel-roll:')) out.roll.push(Number(o.rotation.z.toFixed(2)));
+      });
+      return out;
+    };
+    const before = read();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd' }));
+    await new Promise((r) => setTimeout(r, 700));
+    const right = read();
+    window.dispatchEvent(new KeyboardEvent('keyup', { key: 'd' }));
+    await new Promise((r) => setTimeout(r, 400));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'w' }));
+    await new Promise((r) => setTimeout(r, 800));
+    window.dispatchEvent(new KeyboardEvent('keyup', { key: 'w' }));
+    const afterDrive = read();
+    return { before, right, afterDrive };
+  });
+  if (wheels.before.steer.length !== 2) failures.push(`wheels: ${wheels.before.steer.length} steer pivots (expected 2)`);
+  if (wheels.before.roll.length !== 4) failures.push(`wheels: ${wheels.before.roll.length} roll pivots (expected 4)`);
+  if (!wheels.right.steer.every((y) => y < -0.05)) failures.push(`wheels: right steer not applied (${JSON.stringify(wheels.right.steer)})`);
+  const rolled = wheels.afterDrive.roll.filter((z, i) => Math.abs(z - (wheels.before.roll[i] ?? 0)) > 0.02).length;
+  if (rolled !== 4) failures.push(`wheels: ${rolled}/4 wheels rolled while driving`);
+
+  // garage: 3D preview canvas + carousel + paint + select.
+  const garage = await page.evaluate(async () => {
+    window.__parkMenu?.open('garage');
+    await new Promise((r) => setTimeout(r, 2500));
+    const canvas = document.querySelector('.garage__stage canvas');
+    const name = document.querySelector('.garage__name')?.textContent;
+    const navs = document.querySelectorAll('.garage__nav').length;
+    const swatches = document.querySelectorAll('.garage__swatch').length;
+    const oldCards = document.querySelectorAll('.park-car').length;
+    document.querySelector('.garage__nav--next')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 800));
+    const afterArrow = document.querySelector('.garage__name')?.textContent;
+    document.querySelector('.garage__select')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 600));
+    const selected = {
+      vehicle: localStorage.getItem('3d-pro-park:selected-vehicle'),
+      color: localStorage.getItem('3d-pro-park:vehicle-color'),
+      label: document.querySelector('.garage__select')?.textContent,
+    };
+    window.__parkMenu?.close();
+    await new Promise((r) => setTimeout(r, 300));
+    return { canvas: Boolean(canvas), name, afterArrow, navs, swatches, oldCards, selected };
+  });
+  if (!garage.canvas) failures.push('garage: no 3D preview canvas');
+  if (garage.navs !== 2 || garage.swatches < 3) failures.push(`garage: carousel controls missing (${garage.navs} navs, ${garage.swatches} swatches)`);
+  if (garage.oldCards !== 0) failures.push('garage: old SVG cards still rendered');
+  if (garage.afterArrow === garage.name) failures.push('garage: arrow did not change car');
+  if (!garage.selected.vehicle || !garage.selected.color || garage.selected.label !== 'SEÇİLİ') {
+    failures.push(`garage: selection not persisted (${JSON.stringify(garage.selected)})`);
+  }
+
+  // audio: horn sounds while held, stops on release; mute silences it.
+  const audio = await page.evaluate(async () => {
+    const a = window.__parkAudio;
+    if (!a) return { missing: true };
+    await a.resume();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'h' }));
+    await new Promise((r) => setTimeout(r, 350));
+    const sounding = a.isHornSounding;
+    window.dispatchEvent(new KeyboardEvent('keyup', { key: 'h' }));
+    await new Promise((r) => setTimeout(r, 350));
+    const off = a.isHornSounding;
+    a.setSettings({ muted: true });
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'h' }));
+    await new Promise((r) => setTimeout(r, 300));
+    const mutedSounding = a.isHornSounding;
+    window.dispatchEvent(new KeyboardEvent('keyup', { key: 'h' }));
+    a.setSettings({ muted: false });
+    return { sounding, off, mutedSounding, running: a.isRunning };
+  });
+  if (audio.missing) failures.push('audio: AudioSystem not exposed');
+  else {
+    if (audio.sounding !== true) failures.push('audio: horn did not sound while held');
+    if (audio.off !== false) failures.push('audio: horn kept sounding after release');
+    if (audio.mutedSounding !== false) failures.push('audio: horn sounded while muted');
+  }
+
   console.log(`levels checked: ${levels.length}`);
   console.log(`brake lights: ${JSON.stringify(lights)}`);
   console.log(`gear buttons: ${JSON.stringify(gears.rects)}`);
+  console.log(`wheels: ${JSON.stringify({ steer: wheels.right.steer, rolled })}`);
+  console.log(`garage: ${JSON.stringify({ canvas: garage.canvas, name: garage.name, afterArrow: garage.afterArrow })}`);
+  console.log(`audio: ${JSON.stringify(audio)}`);
   console.log(`failures: ${JSON.stringify(failures)}`);
   console.log(`errors: ${JSON.stringify(errors)}`);
   if (wantShots) console.log(`screenshots: ${shotDir}`);
