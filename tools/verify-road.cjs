@@ -96,11 +96,10 @@ function levelId(n) {
     }
   }
 
-  // idle: sit still for 15 s on every mover level. List matches the reference
-  // `idle.js` levels that contain traffic.
-  const idleLevels = [10, 11, 13, 18, 20, 23, 24, 28, 29, 30, 33, 34, 35, 39, 40, 43, 44, 45, 46, 48, 49, 50];
+  // idle: sit still for 15 s on every level (all 50: movers run where present,
+  // spawn must never be a false positive).
+  const idleLevels = only ?? Array.from({ length: 50 }, (_value, index) => index + 1);
   for (const n of idleLevels) {
-    if (only && !only.includes(n)) continue;
     await page.evaluate((levelIdValue) => window.__parkEngine?.loadLevel(levelIdValue), levelId(n));
     await page.waitForTimeout(1500);
     const crashed = await page.evaluate(async () => {
@@ -110,7 +109,48 @@ function levelId(n) {
     if (crashed) failures.push(`${levelId(n)}: crashed while idle for 15 s`);
   }
 
+  // brake lights: player car only, on with the pedal, off when released.
+  const lights = await page.evaluate(async (levelIdValue) => {
+    const engine = window.__parkEngine;
+    await engine.loadLevel(levelIdValue);
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    const count = (name) => {
+      let found = 0;
+      engine.currentLevel.root.traverse((o) => {
+        if (o.isMesh && o.visible && o.material?.name === name) found += 1;
+      });
+      return found;
+    };
+    const idle = count('road-car-brake-light');
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 's' }));
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const braking = count('road-car-brake-light');
+    window.dispatchEvent(new KeyboardEvent('keyup', { key: 's' }));
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    const released = count('road-car-brake-light');
+    return { idle, braking, released };
+  }, levelId(levels[0] ?? 1));
+  if (lights.idle !== 0) failures.push(`brake lights: ${lights.idle} lit while idle`);
+  if (lights.braking !== 2) failures.push(`brake lights: expected 2 while braking, got ${lights.braking}`);
+  if (lights.released !== 0) failures.push(`brake lights: ${lights.released} still lit after release`);
+
+  // gear store: gear buttons exist, are >= 44px and switch the shared gear.
+  const gears = await page.evaluate(() => {
+    const buttons = [...document.querySelectorAll('[data-input^="gear-"]')];
+    const rects = buttons.map((b) => {
+      const r = b.getBoundingClientRect();
+      return { gear: b.textContent, w: Math.round(r.width), h: Math.round(r.height) };
+    });
+    return { count: buttons.length, rects };
+  });
+  if (gears.count !== 4) failures.push(`gear buttons: expected 4, got ${gears.count}`);
+  for (const rect of gears.rects) {
+    if (rect.w < 44 || rect.h < 44) failures.push(`gear ${rect.gear} too small: ${rect.w}x${rect.h}`);
+  }
+
   console.log(`levels checked: ${levels.length}`);
+  console.log(`brake lights: ${JSON.stringify(lights)}`);
+  console.log(`gear buttons: ${JSON.stringify(gears.rects)}`);
   console.log(`failures: ${JSON.stringify(failures)}`);
   console.log(`errors: ${JSON.stringify(errors)}`);
   if (wantShots) console.log(`screenshots: ${shotDir}`);

@@ -49,9 +49,12 @@ tabela, ağaç, lamba, çit gibi dekorlar çarpışma listesine **girmez**.
   dizilerini yeniden atar (push ile birikmez).
 - Hız yüksekse hareket 2-3 alt adıma bölünür (tünelleme yok).
 - Çarpışmada konsola `type + index + rect` yazılır, örn.
-  `[road] collision wall: wall#3 rect(450,125,30,210)`.
-- `?debug=colliders` (veya `?debugRoad=1`) ile tüm çarpışma kutuları yarı
-  saydam kırmızı çizilir — hayalet kutu anında görünür.
+  `[road] collision wall wall#4 rect(450,125,30,210) car=(x=413.3, y=220.0, angle=0.00, collider=74x34)`.
+- `?debug=1` (veya `?debug=colliders`, `?debugRoad=1`) ile duvar, park aracı,
+  hareketli araç ve duba çarpışma kutuları yarı saydam kırmızı çizilir — hayalet
+  kutu anında görünür. Kutular fizikle AYNI 2B dizilerden üretilir.
+- Trafik araçlarının çarpışma kutusu modelden bağımsız sabit 74x34'tür (kamyon
+  seçilse bile bölüm çözülebilir kalır).
 
 ## Doğrulama
 
@@ -79,6 +82,20 @@ görüntüleri üretir; `assets/ornek_haritalar/` ile karşılaştırın.
 - Boş alanda sürükleyerek takip/izometrik kamerayı döndürün.
 - HUD: süre + park ilerleme çubuğu; hedefte 1.4 sn durunca bölüm biter.
 - Çarpışma türü bannera yazılır (bariyer / duba / araç) ve bölüm yeniden başlar.
+- **Fren lambaları:** yalnızca oyuncu aracında. Fren pedalı, P'de dururken veya
+  yavaşlarken iki kırmızı stop lambası + hafif parlaklık overlay'i yanar; R'de
+  beyaz geri vites lambaları yanar. Konum her modelin kendi bounding box'ından
+  hesaplanır (arka yüz -X, yükseklik ~%60, yanlar ±%32). Geometri/materyal tüm
+  araçlarda paylaşılır ve bölüm kapanınca dispose edilir.
+- **Vites:** tek kaynak `src/input/gearStore.ts`. D↔R yalnızca dururken geçer
+  (hareketliyken "Önce dur" toast'ı), P/N her hızda seçilebilir, P aracı frenler.
+  Dokunmatik butonlar `pointerdown` + `setPointerCapture` ile çalışır (ikinci
+  parmakla bile), 44x44 px'den küçük değildir. Klavye: `1..4`, `P`, `N`, `R`.
+- **Garaj:** 6 araç da baştan açık; araç + renk seçimi `localStorage`'a yazılır
+  (`selected-vehicle`, `vehicle-color`) ve bir sonraki bölümde uygulanır.
+  Çarpışma gövdesi tüm araçlarda aynı 74x34.
+- **Menü:** X / Esc kapatır, sekmeler içerik değiştirir, bölüm listesi kaydırılır
+  (`100dvh` yüksekliğinde `overflow-y:auto` + `touch-action:pan-y`).
 
 ## Araç modelleri
 

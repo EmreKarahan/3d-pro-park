@@ -341,6 +341,10 @@ export class GameEngine {
   async loadLevel(levelId: string, loader?: LevelLoader): Promise<LevelContent | null> {
     if (this.disposed) return null;
 
+    // An explicit load supersedes a queued crash restart. Without this a
+    // restart from the previous level could fire afterwards and replace the
+    // level the player just picked.
+    this.pendingRestart = null;
     this.disposeLevel();
 
     try {
@@ -458,6 +462,8 @@ export class GameEngine {
 
     const root = new THREE.Group();
     root.name = `road-level:${levelId}`;
+    // Debug/verification hook: the exact 2D data both physics and scenery use.
+    root.userData['levelData'] = level;
 
     StreetScene.build(level as unknown as StreetLevel, root, index, renderer.capabilities.getMaxAnisotropy());
 
