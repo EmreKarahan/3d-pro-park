@@ -346,6 +346,15 @@ export class GameMenu {
     );
 
     list.appendChild(
+      this.sliderRow(
+        'Ses seviyesi',
+        'Ana ses düzeyi',
+        settings.sound.masterVolume,
+        (next) => this.applySetting('sound.masterVolume', next),
+      ),
+    );
+
+    list.appendChild(
       this.settingRow(
         'Yüksek kalite',
         'Daha iyi görüntü, daha çok ısınma',
@@ -446,6 +455,55 @@ export class GameMenu {
 
     row.appendChild(text);
     row.appendChild(toggle);
+    return row;
+  }
+
+  /** Label + range input row (volume). */
+  private sliderRow(
+    label: string,
+    hint: string,
+    value: number,
+    onChange: (next: number) => void,
+  ): HTMLElement {
+    const row = document.createElement('div');
+    row.className = 'park-setting park-setting--slider';
+
+    const text = document.createElement('div');
+    const labelEl = document.createElement('div');
+    labelEl.className = 'park-setting__label';
+    labelEl.textContent = label;
+    const hintEl = document.createElement('div');
+    hintEl.className = 'park-setting__hint';
+    hintEl.textContent = hint;
+    text.appendChild(labelEl);
+    text.appendChild(hintEl);
+
+    const control = document.createElement('div');
+    control.className = 'park-slider';
+
+    const range = document.createElement('input');
+    range.type = 'range';
+    range.min = '0';
+    range.max = '100';
+    range.step = '1';
+    range.value = String(Math.round(Math.min(1, Math.max(0, value)) * 100));
+    range.setAttribute('aria-label', label);
+    range.className = 'park-slider__input';
+
+    const readout = document.createElement('span');
+    readout.className = 'park-slider__value';
+    readout.textContent = `${range.value}%`;
+
+    range.addEventListener('input', () => {
+      const next = Number(range.value) / 100;
+      readout.textContent = `${Math.round(next * 100)}%`;
+      onChange(next);
+    });
+
+    control.appendChild(range);
+    control.appendChild(readout);
+    row.appendChild(text);
+    row.appendChild(control);
     return row;
   }
 

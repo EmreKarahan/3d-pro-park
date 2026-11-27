@@ -49,6 +49,9 @@ export class KeyboardInputAdapter implements InputAdapter {
   private disposed = false;
   /** Optional live speed source so R<->D obeys the same stop rule. */
   speedProvider: (() => number) | null = null;
+  /** Called when the horn key (H / Shift) goes down/up. */
+  hornHandler: ((pressed: boolean) => void) | null = null;
+  private hornSounding = false;
 
   constructor(options: KeyboardInputAdapterOptions = {}) {
     const fallback = typeof window !== 'undefined' ? window : null;
@@ -118,17 +121,28 @@ export class KeyboardInputAdapter implements InputAdapter {
       requestGear(gearStore.gear === 'R' ? 'D' : 'R', this.speedProvider);
     }
     this.pressed.add(key);
+    this.syncHorn();
     if (this.preventDefault && this.isGameplayKey(key)) event.preventDefault();
   };
 
   private onKeyUp = (event: KeyboardEvent): void => {
     const key = normalizeKey(event);
     this.pressed.delete(key);
+    this.syncHorn();
   };
+
+  /** Fires the horn callback only when the pressed state changes. */
+  private syncHorn(): void {
+    const pressed = this.hasAny(HORN_KEYS);
+    if (pressed === this.hornSounding) return;
+    this.hornSounding = pressed;
+    this.hornHandler?.(pressed);
+  }
 
   /** Losing focus must release every key or the car drives itself. */
   private onBlur = (): void => {
     this.pressed.clear();
+    this.syncHorn();
   };
 
   private isGameplayKey(key: string): boolean {

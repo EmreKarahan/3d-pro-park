@@ -194,6 +194,28 @@ export const MENU_STYLES = `
 .park-level__stars--empty { color: rgba(255, 255, 255, 0.22); }
 .park-level__lock { font-size: 12px; opacity: 0.7; }
 
+/* Settings ---------------------------------------------------------------- */
+.park-setting--slider { align-items: center; }
+.park-slider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 150px;
+}
+.park-slider__input {
+  flex: 1;
+  width: 110px;
+  accent-color: #ff7d47;
+  touch-action: manipulation;
+}
+.park-slider__value {
+  min-width: 42px;
+  text-align: right;
+  font-size: 12px;
+  font-weight: 700;
+  color: #cbd6e2;
+}
+
 /* Garage styles live in src/garage/garageStyles.ts. */
 
 /* --- settings ------------------------------------------------------------ */

@@ -27,6 +27,13 @@ export interface ApplierElements {
 export interface GameSettingsApplierOptions {
   visuals?: VisualTarget;
   elements?: ApplierElements;
+  /** Applies sound settings (mute + volume) to the audio system. */
+  audio?: AudioTarget;
+}
+
+/** Minimal audio surface the settings need. */
+export interface AudioTarget {
+  setSettings(settings: { muted: boolean; masterVolume: number; sfxVolume: number }): void;
 }
 
 const HIGH_CONTRAST_CLASS = 'a11y-high-contrast';
@@ -45,10 +52,12 @@ const LARGE_TEXT_CLASS = 'a11y-large-text';
  */
 export class GameSettingsApplier {
   private readonly visuals: VisualTarget | undefined;
+  private readonly audio: AudioTarget | undefined;
   private readonly root: HTMLElement | null;
 
   constructor(options: GameSettingsApplierOptions = {}) {
     this.visuals = options.visuals;
+    this.audio = options.audio;
     this.root =
       options.elements?.root ??
       (typeof document !== 'undefined' ? document.documentElement : null);
@@ -75,6 +84,16 @@ export class GameSettingsApplier {
       this.visuals?.setQuality?.(graphics.quality);
     } catch (error) {
       console.warn('[settings] quality change failed', error);
+    }
+
+    try {
+      this.audio?.setSettings({
+        muted: settings.sound.muted === true,
+        masterVolume: settings.sound.masterVolume,
+        sfxVolume: settings.sound.sfxVolume,
+      });
+    } catch (error) {
+      console.warn('[settings] audio change failed', error);
     }
 
     this.toggleClass(HIGH_CONTRAST_CLASS, a11y.highContrast === true);

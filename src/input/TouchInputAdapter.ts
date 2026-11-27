@@ -262,6 +262,8 @@ export class TouchInputAdapter implements InputAdapter {
   private disposed = false;
   /** Live speed provider used to gate R<->D (null = always allowed). */
   private speedProvider: (() => number) | null = null;
+  /** Called when the horn button goes down/up (audio hooks in here). */
+  private hornHandler: ((pressed: boolean) => void) | null = null;
   private unsubGear: (() => void) | null = null;
 
   private steerElement: HTMLElement | null = null;
@@ -302,6 +304,11 @@ export class TouchInputAdapter implements InputAdapter {
     this.speedProvider = provider;
   }
 
+  /** Horn press/release callback (the audio system hooks in here). */
+  setHornHandler(handler: ((pressed: boolean) => void) | null): void {
+    this.hornHandler = handler;
+  }
+
   /**
    * Gear selection rule (shared with keyboard/programmatic paths):
    * N and P are always available; D<->R needs a stop (toast explains it).
@@ -332,6 +339,8 @@ export class TouchInputAdapter implements InputAdapter {
     this.bindings.length = 0;
     this.unsubGear?.();
     this.unsubGear = null;
+    this.hornHandler?.(false);
+    this.hornHandler = null;
     for (const node of this.ownedNodes) node.remove();
     this.ownedNodes.length = 0;
     this.held = { gas: false, brake: false, horn: false };
@@ -510,6 +519,7 @@ export class TouchInputAdapter implements InputAdapter {
       event.stopPropagation();
       event.preventDefault();
       this.held[action] = true;
+      if (action === 'horn') this.hornHandler?.(true);
       const pointer = event as PointerEvent;
       if (typeof pointer.pointerId === 'number') {
         try {
@@ -520,6 +530,7 @@ export class TouchInputAdapter implements InputAdapter {
       }
     };
     const release = (): void => {
+      if (this.held[action] && action === 'horn') this.hornHandler?.(false);
       this.held[action] = false;
     };
 
