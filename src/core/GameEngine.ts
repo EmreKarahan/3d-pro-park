@@ -477,7 +477,12 @@ export class GameEngine {
     const playerPaint = this.vehicleColor ?? roadCarPaintForVehicle(playerDef?.model);
 
     const carInstances: RoadCarInstance[] = [];
-    const player = carFactory.create(playerPaint, { model: playerModel, isPlayer: true, withLights: true });
+    const player = carFactory.create(playerPaint, {
+      model: playerModel,
+      isPlayer: true,
+      withLights: true,
+      withWheels: true,
+    });
     carInstances.push(player);
     root.add(player.root);
 
@@ -618,6 +623,7 @@ export class GameEngine {
       moverMeshes,
       movers: level.movers,
       carLights: player.lights,
+      carWheels: player.wheels,
       onCollision: (kind, detail) => {
         const tag = kind === 'wall' ? 'barrier' : kind === 'cone' ? 'cone' : 'vehicle';
         this.events.emit('vehicle:collision', { colliderId: detail, tag, penetration: 0 });

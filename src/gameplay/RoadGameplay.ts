@@ -38,6 +38,8 @@ export interface RoadGameplayOptions {
   movers: StreetMover[];
   /** Player brake/ reverse light controller (player car only). */
   carLights?: { setLights(brake: boolean, reverse: boolean): void } | null;
+  /** Player steer/roll wheel rig (player car only). */
+  carWheels?: { update(steerAngle: number, distance: number): void } | null;
   onCollision(kind: 'wall' | 'parked' | 'mover' | 'cone', detail: string): void;
   onObjectiveChange?(state: { progress: number; inside: boolean }): void;
   onComplete(result: { timeMs: number; collisions: number; stars: number }): void;
@@ -155,6 +157,11 @@ export class RoadGameplay {
     const reversing = gear === 'R' && car.speed < -0.02;
     this.options.carLights?.setLights(brakeLightsOn, reversing);
     this.previousSpeed = car.speed;
+
+    // --- steering wheels (visual only) -------------------------------------
+    // `car.speed` is distance per fixed step, which is exactly what the wheel
+    // roll needs (arc length / radius).
+    this.options.carWheels?.update(car.steerAngle, car.speed);
 
     // --- integrate (sub-stepped so fast motion cannot tunnel) --------------
     if (Math.abs(car.speed) > 0.001) {

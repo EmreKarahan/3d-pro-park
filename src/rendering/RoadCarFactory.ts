@@ -292,9 +292,7 @@ interface CarTemplate {
   readonly paintSwatches: readonly Swatch[];
   /** True when the primitive stand-in was used. */
   readonly isPlaceholder: boolean;
-}
-
-const templates = new Map<RoadCarModelId, CarTemplate>();
+}const templates = new Map<RoadCarModelId, CarTemplate>();
 let loadPromise: Promise<void> | null = null;
 
 function buildPrimitiveTemplate(): THREE.Group {
@@ -541,6 +539,151 @@ async function loadModel(id: RoadCarModelId): Promise<void> {
   }
 }
 
+// --- wheel rig --------------------------------------------------------------
+// Hierarchy per wheel: orient -> steerPivot (yaw) -> rollPivot (roll) -> mesh.
+// Geometry/materials are never cloned: `pivot.attach()` re-parents the existing
+// mesh and keeps its world transform, so shared meshes stay shared.
+
+/** Normalises GLTF/GLB node names ("wheel fr" -> "wheel_fr"). */
+function normalizeName(name: string): string {
+  return name.toLowerCase().replace(/[\s_]+/g, '_');
+}
+
+interface WheelRef {
+  readonly mesh: THREE.Mesh;
+  /** Normalised name (`wheel_fl`, `wheel_fr`, `wheel_bl`...). */
+  readonly key: string;
+}
+
+/** All wheel meshes of a cloned model, by normalised name. */
+function findWheelMeshes(model: THREE.Object3D): WheelRef[] {
+  const wheels: WheelRef[] = [];
+  model.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const key = normalizeName(mesh.name);
+    if (!/^wheel_(fl|fr|rl|rr|bl|br)$/.test(key)) return;
+    wheels.push({ mesh, key });
+  });
+  return wheels;
+}
+
+export interface RoadCarWheels {
+  /** Wheel radius in world units (derived from the model bounds). */
+  readonly radius: number;
+  /**
+   * Per-frame update.
+   * @param steerAngle 2D steer angle in radians (positive = left).
+   * @param distance   Distance travelled this step in world units (signed).
+   */
+  update(steerAngle: number, distance: number): void;
+}
+
+interface WheelRig {
+  readonly radius: number;
+  readonly frontPivots: THREE.Object3D[];
+  readonly rollPivots: THREE.Object3D[];
+  /** Smoothed steer angle (radians). */
+  currentSteer: number;
+  /** Accumulated roll angle (radians). */
+  roll: number;
+}
+
+const STEER_LERP = 0.25;
+
+/** Test seam: builds the wheel rig for a model hierarchy. */
+export function createWheelRigForTest(
+  orient: THREE.Object3D,
+  root: THREE.Object3D,
+): { radius: number; frontPivots: THREE.Object3D[]; rollPivots: THREE.Object3D[] } | null {
+  const rig = buildWheelRig(orient, root);
+  return rig ? { radius: rig.radius, frontPivots: rig.frontPivots, rollPivots: rig.rollPivots } : null;
+}
+
+/**
+ * Wraps a rig into the public per-frame controller (exported for tests).
+ */
+export function createRoadCarWheels(rig: WheelRig): RoadCarWheels {
+  return {
+    radius: rig.radius,
+    update(steerAngle: number, distance: number): void {
+      // Smooth steering (requirement: lerp ~0.25 per fixed step).
+      rig.currentSteer += (steerAngle - rig.currentSteer) * STEER_LERP;
+      // +Y yaw turns +X (front) toward -Z, which is the 2D "left" side.
+      for (const pivot of rig.frontPivots) {
+        pivot.rotation.y = -rig.currentSteer;
+      }
+      // Rolling: forward travel rotates the wheel about its axle (-Z).
+      rig.roll -= distance / rig.radius;
+      for (const pivot of rig.rollPivots) {
+        pivot.rotation.z = rig.roll;
+      }
+    },
+  };
+}
+
+/**
+ * Builds the steer/roll pivots for one car instance.
+ *
+ * Front wheels (`fl`, `fr`) get a yaw pivot; every wheel gets a roll pivot.
+ * Both pivots sit on the wheel's bounding-box centre so the wheel spins in
+ * place and turns around its own kingpin — no matter where the GLB authored
+ * its pivots.
+ */
+function buildWheelRig(orient: THREE.Object3D, root: THREE.Object3D): WheelRig | null {
+  const wheels = findWheelMeshes(orient);
+  if (wheels.length === 0) return null;
+
+  root.updateMatrixWorld(true);
+
+  const frontPivots: THREE.Object3D[] = [];
+  const rollPivots: THREE.Object3D[] = [];
+  let radius = 0;
+
+  for (const wheel of wheels) {
+    const box = new THREE.Box3().setFromObject(wheel.mesh);
+    if (box.isEmpty()) continue;
+    const size = new THREE.Vector3();
+    box.getSize(size);
+    const centerWorld = new THREE.Vector3();
+    box.getCenter(centerWorld);
+
+    // Wheel radius: the wheel bbox is (diameter, diameter, width) once the car
+    // faces +X, so the vertical extent is the diameter.
+    radius = Math.max(radius, Math.max(size.y, size.x * 0.001) / 2);
+
+    const centerLocal = orient.worldToLocal(centerWorld.clone());
+
+    const isFront = wheel.key === 'wheel_fl' || wheel.key === 'wheel_fr';
+
+    // Front wheels: orient -> steerPivot(yaw) -> rollPivot(roll) -> mesh.
+    // Rear wheels: orient -> rollPivot(roll) -> mesh (no yaw).
+    let rollParent: THREE.Object3D = orient;
+    if (isFront) {
+      const steerPivot = new THREE.Group();
+      steerPivot.name = `wheel-steer:${wheel.key}`;
+      steerPivot.position.copy(centerLocal);
+      orient.add(steerPivot);
+      frontPivots.push(steerPivot);
+      rollParent = steerPivot;
+    }
+
+    const rollPivot = new THREE.Group();
+    rollPivot.name = `wheel-roll:${wheel.key}`;
+    if (!isFront) rollPivot.position.copy(centerLocal);
+    rollParent.add(rollPivot);
+    rollPivots.push(rollPivot);
+
+    // Re-parent without touching the world transform (keeps shared geometry).
+    root.updateMatrixWorld(true);
+    rollPivot.attach(wheel.mesh);
+  }
+
+  if (radius <= 0) return null;
+
+  return { radius, frontPivots, rollPivots, currentSteer: 0, roll: 0 };
+}
+
 // --- factory ----------------------------------------------------------------
 
 export interface RoadCarOptions {
@@ -548,6 +691,8 @@ export interface RoadCarOptions {
   isPlayer?: boolean;
   /** Adds brake/ reverse light overlays (player car only). */
   withLights?: boolean;
+  /** Adds steer/roll wheel pivots (player car only by default). */
+  withWheels?: boolean;
 }
 
 /** Brake/ reverse light controller attached to a car instance. */
@@ -561,6 +706,8 @@ export interface RoadCarInstance {
   readonly model: RoadCarModelId;
   /** Present only when `withLights` was requested. */
   readonly lights: RoadCarLights | null;
+  /** Present only when `withWheels` was requested. */
+  readonly wheels: RoadCarWheels | null;
   dispose(): void;
 }
 
@@ -680,6 +827,32 @@ export class RoadCarFactory {
     root.scale.set(scaleX, scaleY, scaleZ);
     orient.position.set(-template.center.x, -template.minY, -template.center.z);
 
+    // --- steer / roll wheels ----------------------------------------------
+    // Only the player needs live wheel animation; traffic wheels stay static.
+    let wheels: RoadCarWheels | null = null;
+    if (options.withWheels) {
+      const rig = buildWheelRig(orient, root);
+      if (rig) {
+        wheels = {
+          radius: rig.radius,
+          update(steerAngle: number, distance: number): void {
+            // Smooth steering (requirement: lerp ~0.25 per fixed step).
+            rig.currentSteer += (steerAngle - rig.currentSteer) * STEER_LERP;
+            // +Y yaw turns +X (front) toward -Z, which is the 2D "left" side.
+            for (const pivot of rig.frontPivots) {
+              pivot.rotation.y = -rig.currentSteer;
+            }
+            // Rolling: forward travel rotates the wheel about its axle (-Z).
+            rig.roll -= distance / rig.radius;
+            for (const pivot of rig.rollPivots) {
+              pivot.rotation.z = rig.roll;
+            }
+          },
+        };
+      }
+    }
+
+
     // --- brake / reverse light overlays (player car) ----------------------
     // Positions/sizes are authored in final world units and divided by the
     // non-uniform root scale, so all six models get lights in the same spot:
@@ -745,6 +918,7 @@ export class RoadCarFactory {
       root,
       model: modelId,
       lights,
+      wheels,
       dispose: () => {
         for (const material of materials) material.dispose();
         root.removeFromParent();
