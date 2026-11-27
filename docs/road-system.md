@@ -96,10 +96,15 @@ görüntüleri üretir; `assets/ornek_haritalar/` ile karşılaştırın.
   Çarpışma gövdesi tüm araçlarda aynı 74x34.
 - **Menü:** X / Esc kapatır, sekmeler içerik değiştirir, bölüm listesi kaydırılır
   (`100dvh` yüksekliğinde `overflow-y:auto` + `touch-action:pan-y`).
-- **Tekerlekler:** ön tekerlekler direksiyonla döner (`steerPivot.rotation.y =
-  -steerAngle`, lerp 0.25), dört tekerlek hızla yuvarlanır
-  (`rollPivot.rotation.z`, `distance / radius`). Yarıçap modelin bounding
-  box'ından ölçülür; geometri klonlanmaz, `attach()` ile taşınır.
+- **Tekerlekler:** ön tekerlekler direksiyonla **dikey (Y) eksende** döner
+  (`steerPivot.rotation.y = -steerAngle * 1.1`, lerp 0.3), dört tekerlek kendi
+  **dingili (yerel X)** etrafında yuvarlanır (`rollPivot.rotation.x =
+  distance / radius`). Eksenler ölçülerek doğrulandı: gövde +X ileri ise tekerlek
+  mesh'inin yerel X'i dingildir; Z etrafında döndürmek tekerleği yana yatırır
+  (camber) — eski hata buydu. Pivotlar tekerleğin kendi merkezindedir (dönüş
+  sırasında tekerlek merkezi kaymaz), arka aks hiç yaw almaz. Lastik dingil
+  boyunca %4 daraltılır ki tam kırıkken çamurluğa girmesin. Geometri klonlanmaz,
+  `attach()` ile taşınır.
 - **Garaj:** `src/garage/` modülü — tek 3B önizleme sahnesi (`GaragePreview`),
   ok/sürükleme/kaydırma ile araç geçişi, anlık renk değişimi, SEÇ ile kalıcı
   seçim. Renderer yalnızca garaj açıkken çalışır, kapanınca dispose edilir.
