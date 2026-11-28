@@ -10,9 +10,15 @@ import {
   checkCircleOBBCollision,
   checkOBBCollision,
   getCorners,
+  getOBBMTV,
   getOBBOverlapDepth,
 } from '../content/roads/geometry2d';
-import { CAR_2D_TOUCH_IMPACT_SPEED, COLLISION_GRAZE_DEPTH } from '../content/street/streetConstants';
+import {
+  CAR_2D_TOUCH_IMPACT_SPEED,
+  COLLISION_GRAZE_DEPTH,
+  DEPENETRATION_CAP,
+  STUCK_TIMEOUT_SECONDS,
+} from '../content/street/streetConstants';
 import type { StreetMover } from '../content/street/streetLevel';
 import type { GameInputState } from '../input/types';
 
@@ -58,6 +64,12 @@ export interface RoadGameplayOptions {
    */
   debugFreeze?: boolean;
   onCollisionFreeze?(diag: CollisionDebug): void;
+  /**
+   * Stuck safety net fired (throttle held in contact, no movement for
+   * STUCK_TIMEOUT_SECONDS) after a one-off escape push. Carries the hint text
+   * the UI should show as a toast.
+   */
+  onStuck?(hint: string): void;
 }
 
 /** One frozen collision: every number needed to prove/disprove a ghost hit. */
@@ -106,6 +118,17 @@ export class RoadGameplay {
   private lastCollisionDebug: CollisionDebug | null = null;
   private lastGrazeLog = -10;
   private lastGrazeInfo: { detail: string; depth: number; elapsed: number } | null = null;
+  /** Stuck safety-net bookkeeping (see STUCK_TIMEOUT_SECONDS). */
+  private stuckTime = 0;
+  private stuckAnchorX = 0;
+  private stuckAnchorY = 0;
+  /**
+   * Frames remaining during which the car is considered "recently touching"
+   * a wall/parked body. While > 0 the @impact crash rule is suppressed: the
+   * car is SLIDING on the body (de-penetration lets it hop out and back in
+   * between frames), it is not arriving at a fresh high-speed impact.
+   */
+  private touchCooldown = 0;
   private elapsedSeconds = 0;
   private parkingTimer = 0;
   private lastProgress = 0;
@@ -225,6 +248,7 @@ export class RoadGameplay {
     this.options.carWheels?.update(car.steerAngle, car.speed);
 
     // --- integrate (sub-stepped so fast motion cannot tunnel) --------------
+    const prevAngle = car.angle;
     if (Math.abs(car.speed) > 0.001) {
       const angularVelocity = (car.speed / PHYS.wheelBase) * Math.tan(car.steerAngle);
       car.angle += angularVelocity;
@@ -236,6 +260,21 @@ export class RoadGameplay {
     const stepDistance = car.speed / substeps;
     const dirX = Math.cos(car.angle);
     const dirY = Math.sin(car.angle);
+    // The "new contact at speed" crash rule may only fire on the TRANSITION
+    // into touch (a car already resting on a collider is sliding/pressing,
+    // never re-crashing).
+    const startContacts = this.staticContacts();
+    const touchedAtFrameStart = startContacts.length > 0;
+    // Absolute overlap the car ALREADY has at frame start. The deep-overlap
+    // crash rule only fires when the overlap GROWS past the threshold inside
+    // this frame - a car resting wedged (or moved there by the stuck net's
+    // push) is stuck, not crashing, and must never fail.
+    let depthAtFrameStart = 0;
+    for (const contact of startContacts) {
+      if (contact.depth > depthAtFrameStart) depthAtFrameStart = contact.depth;
+    }
+    let touchDetail: string | null = null;
+
     for (let i = 0; i < substeps; i += 1) {
       const prevX = car.x;
       const prevY = car.y;
@@ -248,7 +287,7 @@ export class RoadGameplay {
       const hit = this.detectCollision();
       if (!hit) continue;
       const penetration = getOBBOverlapDepth(
-        getCorners(car.x, car.y, CAR_COLLIDER_LENGTH, CAR_COLLIDER_WIDTH, car.angle),
+        this.carCornersAt(car.x, car.y),
         getCorners(hit.box.x, hit.box.y, hit.box.w, hit.box.h, hit.box.angle),
       );
       const info = { index: hit.index, penetration, box: hit.box };
@@ -261,29 +300,125 @@ export class RoadGameplay {
 
       // Movers & cones keep the classic rule (any overlap fails the run):
       // traffic must stay lethal and cones are meant to be cleared around.
-      if (hit.kind === 'mover' || hit.kind === 'cone' || penetration >= COLLISION_GRAZE_DEPTH) {
+      // Walls/parked only fail when the overlap GROWS by a full graze-depth
+      // inside one frame (real deep impact); resting wedged depth does not.
+      const deepImpact =
+        penetration >= COLLISION_GRAZE_DEPTH && penetration > depthAtFrameStart + COLLISION_GRAZE_DEPTH - 1e-6;
+      if (hit.kind === 'mover' || hit.kind === 'cone' || deepImpact) {
         this.handleCollision(hit.kind, hit.detail, info);
         break;
       }
 
-      // WALL / PARKED touch: the car STOPS at the contact pose instead of
-      // sinking in (sub-step rejection keeps box penetration at ~0, so the
-      // painted bodies always keep their >= 2-unit visual gap). It only
-      // counts as a crash when the car ARRIVES at speed - see
-      // CAR_2D_TOUCH_IMPACT_SPEED. Reverse speed caps at 0.95 < 1.0, so a
-      // reverse-park touch can NEVER restart the level: this is the exact
-      // "Hiçbir şeye değmediğim halde ÇARPTIN" case, now impossible.
-      const impactSpeed = Math.abs(car.speed); // speed at the start of the step
+      // WALL / PARKED touch. The old rule rejected the WHOLE sub-step and
+      // zeroed the speed - which locked the car completely when every
+      // direction re-entered the collider (Level 41: "ne ileri ne geri").
+      // New rule: SLIDE. Cancel only the velocity component that presses the
+      // car INTO the collider; the tangential/separating part stays free, so
+      // the car can lean and slide along bodies and always drive away.
+      const impactSpeed = Math.abs(car.speed);
+      if (!touchedAtFrameStart && this.touchCooldown === 0 && impactSpeed >= CAR_2D_TOUCH_IMPACT_SPEED) {
+        // A real crash: the car ARRIVES at the contact at speed. Reverse
+        // caps at 0.95 < 1.0, so a reverse-park touch can NEVER restart the
+        // level (the ghost "ÇARPTIN" fix stays intact). The cooldown guard
+        // matters for SLIDING contact: de-penetration lets a pressed car hop
+        // a few tenths out of the body between frames; re-entering at full
+        // throttle right after must NOT masquerade as a fresh high impact.
+        this.handleCollision(hit.kind, `${hit.detail} @impact`, info);
+        break;
+      }
+      let vx = dirX * stepDistance;
+      let vy = dirY * stepDistance;
       car.x = prevX;
       car.y = prevY;
-      car.speed = 0;
-      if (impactSpeed >= CAR_2D_TOUCH_IMPACT_SPEED) {
-        this.handleCollision(hit.kind, `${hit.detail} @impact`, info);
-      } else {
-        this.registerGraze(hit.detail, penetration);
+      for (let pass = 0; pass < 2; pass += 1) {
+        const contacts = this.staticContacts(car.x + vx, car.y + vy);
+        if (contacts.length === 0) break;
+        for (const contact of contacts) {
+          const along = vx * contact.nx + vy * contact.ny;
+          if (along < 0) {
+            vx -= contact.nx * along;
+            vy -= contact.ny * along;
+          }
+        }
       }
-      break;
+      car.x += vx;
+      car.y += vy;
+      touchDetail = hit.detail;
+      // Refresh the "recently touching" guard from the SLIDE path too: the
+      // projection parks the car at depth ~0, so the resting pass may see no
+      // overlap while the driver is still pressing - without this refresh a
+      // re-entry at 1.0+ speed after cooldown expiry would fake a crash.
+      this.touchCooldown = 6;
+      // No break: remaining sub-steps continue with the freed tangential
+      // motion (that is the escape path).
     }
+
+    // --- resting contact: soft de-penetration + yaw veto -------------------
+    let stuckNow = false;
+    if (!this.failed && !this.frozen && this.grace === 0) {
+      const contacts = this.staticContacts();
+      if (contacts.length > 0) {
+        stuckNow = true;
+        if (!touchDetail) touchDetail = contacts[0]!.detail;
+        // Push out along the summed MTVs, capped per frame so a resting car
+        // floats free without jitter and can never stay buried.
+        let pushX = 0;
+        let pushY = 0;
+        for (const contact of contacts) {
+          const scale = Math.min(contact.depth, DEPENETRATION_CAP);
+          pushX += contact.nx * scale;
+          pushY += contact.ny * scale;
+        }
+        const mag = Math.hypot(pushX, pushY);
+        if (mag > 1e-6) {
+          const k = Math.min(1, DEPENETRATION_CAP / mag);
+          car.x += pushX * k;
+          car.y += pushY * k;
+        }
+        // Yaw veto: a rotation that presses the car deeper than the soft
+        // de-penetration can undo in the same frame is rejected. Allowing up
+        // to DEPENETRATION_CAP of growth is what lets a wedged car PIVOT its
+        // tail along a wall and turn out of a tight spot - rejecting every
+        // epsilon of rotation locked the car completely (Level 41 repro).
+        const depthNew = this.maxStaticDepth(car.x, car.y, car.angle);
+        const depthOld = this.maxStaticDepth(car.x, car.y, prevAngle);
+        if (depthNew > depthOld + DEPENETRATION_CAP + 1e-9) car.angle = prevAngle;
+        this.touchCooldown = 6;
+      } else {
+        this.touchCooldown = Math.max(0, this.touchCooldown - 1);
+      }
+    }
+
+    // --- stuck safety net (should be unreachable with slide + de-penetrate) -
+    const driving = (gear === 'D' || gear === 'R') && throttle > 0.01;
+    if (stuckNow && driving) {
+      if (Math.hypot(car.x - this.stuckAnchorX, car.y - this.stuckAnchorY) >= 0.5) {
+        this.stuckAnchorX = car.x;
+        this.stuckAnchorY = car.y;
+        this.stuckTime = 0;
+      } else {
+        this.stuckTime += dt;
+        if (this.stuckTime >= STUCK_TIMEOUT_SECONDS) {
+          this.stuckTime = 0;
+          // One-off deeper escape push along the dominant MTV (1.5 units).
+          const contacts = this.staticContacts();
+          if (contacts.length > 0) {
+            let deepest = contacts[0]!;
+            for (const contact of contacts) if (contact.depth > deepest.depth) deepest = contact;
+            car.x += deepest.nx * 1.5;
+            car.y += deepest.ny * 1.5;
+          }
+          console.warn('[road] stuck safety net: escape push applied');
+          this.options.onStuck?.('Sıkıştın, ters yöne git');
+        }
+      }
+    } else {
+      this.stuckTime = 0;
+      this.stuckAnchorX = car.x;
+      this.stuckAnchorY = car.y;
+    }
+
+    if (touchDetail !== null) this.registerGraze(touchDetail, this.maxStaticDepth());
 
     // --- movers -------------------------------------------------------------
     this.updateMovers();
@@ -313,6 +448,55 @@ export class RoadGameplay {
         mesh.rotation.y = -m.angle;
       }
     }
+  }
+
+  /** Corners of the player collider at an arbitrary pose. */
+  private carCornersAt(x: number, y: number, angle = this.state.angle): ReturnType<typeof getCorners> {
+    return getCorners(x, y, CAR_COLLIDER_LENGTH, CAR_COLLIDER_WIDTH, angle);
+  }
+
+  /**
+   * Wall/parked contacts at a pose, each with the separating MTV (unit normal
+   * pointing OUT of the collider toward the car + overlap depth). Movers and
+   * cones are excluded on purpose: their classic instant-fail rule must not
+   * turn into a slide response.
+   */
+  private staticContacts(
+    x = this.state.x,
+    y = this.state.y,
+    angle = this.state.angle,
+  ): Array<{ detail: string; depth: number; nx: number; ny: number }> {
+    const car = this.carCornersAt(x, y, angle);
+    const out: Array<{ detail: string; depth: number; nx: number; ny: number }> = [];
+    const walls = this.level.walls;
+    for (let i = 0; i < walls.length; i += 1) {
+      const w = walls[i];
+      if (!w) continue;
+      const mtv = getOBBMTV(car, getCorners(w.x + w.w / 2, w.y + w.h / 2, w.w, w.h, 0));
+      if (mtv) out.push({ detail: `wall#${i}`, ...mtv });
+    }
+    const parked = this.level.parkedCars;
+    for (let i = 0; i < parked.length; i += 1) {
+      const p = parked[i];
+      if (!p) continue;
+      const mtv = getOBBMTV(car, getCorners(p.x, p.y, p.w - 2, p.h - 2, p.angle));
+      if (mtv) out.push({ detail: `parked#${i}`, ...mtv });
+    }
+    return out;
+  }
+
+  /** Deepest wall/parked overlap at a pose (0 when fully clear). */
+  private maxStaticDepth(x = this.state.x, y = this.state.y, angle = this.state.angle): number {
+    let depth = 0;
+    for (const contact of this.staticContacts(x, y, angle)) {
+      if (contact.depth > depth) depth = contact.depth;
+    }
+    return depth;
+  }
+
+  /** Deepest wall/parked overlap of the CURRENT pose (debug/HUD/tests). */
+  get staticContactDepth(): number {
+    return this.maxStaticDepth();
   }
 
   private detectCollision(): {

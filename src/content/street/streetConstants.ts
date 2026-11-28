@@ -62,6 +62,20 @@ export const COLLISION_GRAZE_DEPTH = 1.5;
  * visible >= 2-unit gap at every stall.
  */
 export const CAR_2D_TOUCH_IMPACT_SPEED = 1.0;
+/**
+ * Soft de-penetration applied once per frame while resting in contact: the
+ * car is pushed out along the summed MTVs, at most this many 2D units per
+ * frame. Keeps resting contact jitter-free and guarantees the car can never
+ * remain buried in a collider.
+ */
+export const DEPENETRATION_CAP = 0.5;
+/**
+ * Stuck safety net: if the car is in contact, has throttle/reverse held and
+ * has not moved for this many seconds, a larger one-off escape push is
+ * applied and the player gets a hint toast. (The slide + de-penetration
+ * response should make this practically unreachable; it is only a net.)
+ */
+export const STUCK_TIMEOUT_SECONDS = 1.5;
 /** Cone radius used when the level data omits `r`. */
 export const CONE_2D_RADIUS = 10;
 

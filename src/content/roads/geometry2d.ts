@@ -63,12 +63,21 @@ export function checkOBBCollision(cornersA: Vec2[], cornersB: Vec2[]): boolean {
 }
 
 /**
- * SAT overlap (MTV) depth of two convex quads along the least-penetrating axis.
- * Returns 0 when they are separated or merely touching. Used by the debug
- * freeze overlay to show HOW DEEP a collision really is (ghost hits show ~0).
+ * Minimum Translation Vector that separates `cornersA` (the car) from
+ * `cornersB`, or null when they are disjoint. `depth` is the overlap along the
+ * least-penetrating SAT axis; `(nx, ny)` is that axis as a UNIT vector pointing
+ * FROM B TOWARD A (the direction A must travel to get out). Used for the
+ * slide/de-penetration collision response.
  */
-export function getOBBOverlapDepth(cornersA: Vec2[], cornersB: Vec2[]): number {
-  let depth = Infinity;
+export function getOBBMTV(cornersA: Vec2[], cornersB: Vec2[]): { nx: number; ny: number; depth: number } | null {
+  let ax = 0;
+  let ay = 0;
+  let best = Infinity;
+  const cax = (cornersA[0]!.x + cornersA[2]!.x) / 2;
+  const cay = (cornersA[0]!.y + cornersA[2]!.y) / 2;
+  const cbx = (cornersB[0]!.x + cornersB[2]!.x) / 2;
+  const cby = (cornersB[0]!.y + cornersB[2]!.y) / 2;
+
   for (const polygon of [cornersA, cornersB]) {
     for (let i = 0; i < polygon.length; i += 1) {
       const p1 = polygon[i] as Vec2;
@@ -77,28 +86,47 @@ export function getOBBOverlapDepth(cornersA: Vec2[], cornersB: Vec2[]): number {
       const normalY = p1.x - p2.x;
       const length = Math.hypot(normalX, normalY);
       if (length === 0) continue;
-      const ax = normalX / length;
-      const ay = normalY / length;
+      let ux = normalX / length;
+      let uy = normalY / length;
       let minA = Infinity;
       let maxA = -Infinity;
       let minB = Infinity;
       let maxB = -Infinity;
       for (const p of cornersA) {
-        const t = ax * p.x + ay * p.y;
+        const t = ux * p.x + uy * p.y;
         if (t < minA) minA = t;
         if (t > maxA) maxA = t;
       }
       for (const p of cornersB) {
-        const t = ax * p.x + ay * p.y;
+        const t = ux * p.x + uy * p.y;
         if (t < minB) minB = t;
         if (t > maxB) maxB = t;
       }
       const overlap = Math.min(maxA, maxB) - Math.max(minA, minB);
-      if (overlap <= 0) return 0;
-      if (overlap < depth) depth = overlap;
+      if (overlap <= 0) return null;
+      if (overlap < best) {
+        // Orient the axis from B toward A (the escaping direction).
+        if (ux * (cax - cbx) + uy * (cay - cby) < 0) {
+          ux = -ux;
+          uy = -uy;
+        }
+        best = overlap;
+        ax = ux;
+        ay = uy;
+      }
     }
   }
-  return depth === Infinity ? 0 : depth;
+  return best === Infinity ? null : { nx: ax, ny: ay, depth: best };
+}
+
+/**
+ * SAT overlap (MTV) depth of two convex quads along the least-penetrating axis.
+ * Returns 0 when they are separated or merely touching. Used by the debug
+ * freeze overlay to show HOW DEEP a collision really is (ghost hits show ~0).
+ */
+export function getOBBOverlapDepth(cornersA: Vec2[], cornersB: Vec2[]): number {
+  const mtv = getOBBMTV(cornersA, cornersB);
+  return mtv === null ? 0 : mtv.depth;
 }
 
 /** Circle vs oriented box (circle in box-local space, clamped closest point). */

@@ -75,6 +75,8 @@ export type EngineEvents = {
   'road:parking': { levelId: string; progress: number; inside: boolean };
   /** Road levels: current camera mode name. */
   'road:camera': { mode: string };
+  /** Road levels: stuck safety net fired (escape push applied, show hint). */
+  'road:stuck': { hint: string };
   /** Normalised speed + brake state, every fixed step (audio). */
   'drive:state': { speed01: number; braking: boolean };
   /** A collision happened this step (audio). */
@@ -787,6 +789,7 @@ export class GameEngine {
       onObjectiveChange: ({ progress, inside }) => {
         this.events.emit('road:parking', { levelId, progress, inside });
       },
+      onStuck: (hint) => this.events.emit('road:stuck', { hint }),
     });
     sessionRef = session;
 

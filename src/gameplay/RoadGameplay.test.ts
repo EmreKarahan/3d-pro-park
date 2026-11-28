@@ -81,7 +81,8 @@ describe('RoadGameplay brake lights', () => {
 });
 
 /**
- * Ghost-collision fix ("Hiçbir şeye değmediğim halde ÇARPTIN").
+ * Ghost-collision fix ("Hiçbir şeye değmediğim halde ÇARPTIN") + the slide
+ * escape policy that replaced the original stop-at-contact response.
  *
  * Root cause (measured with the ?debug=1 freeze forensics, all 6 GLB models):
  * the standard reverse-park line on Level 37 touches the slot neighbour
@@ -89,10 +90,12 @@ describe('RoadGameplay brake lights', () => {
  * correctly inside the 78x38 painted body, but the collision was counted the
  * moment the BOXES kissed at epsilon depth.
  *
- * Fix: shallow wall/parked contacts stop the car at the contact pose (the
- * sub-step is rejected, so penetration never grows and the bodies keep their
- * visible gap). A crash still fires when the car ARRIVES at speed (>= 1.0,
- * above max reverse 0.95) or on mover/cone overlap.
+ * Policy: shallow wall/parked contacts NEVER fail the run. The response is a
+ * SLIDE: only the velocity component that presses into the collider is
+ * cancelled, the car leans and slides along bodies, and a soft per-frame
+ * de-penetration keeps the overlap bounded. A crash still fires when the car
+ * ARRIVES at speed (>= CAR_2D_TOUCH_IMPACT_SPEED, above max reverse 0.95) or
+ * on mover/cone overlap or deep (> COLLISION_GRAZE_DEPTH) impacts.
  */
 describe('RoadGameplay touch vs crash (ghost fix)', () => {
   /** Exact frozen contact pose recorded from the browser repro (Level 37). */
@@ -101,6 +104,7 @@ describe('RoadGameplay touch vs crash (ghost fix)', () => {
 
   function level37Gameplay() {
     const crashes: string[] = [];
+    const stuckHints: string[] = [];
     const mesh = {
       position: { set() {} },
       rotation: { y: 0 },
@@ -114,11 +118,12 @@ describe('RoadGameplay touch vs crash (ghost fix)', () => {
       movers: level.movers,
       onCollision: (kind, detail) => crashes.push(`${kind}:${detail}`),
       onComplete: () => {},
+      onStuck: (hint) => stuckHints.push(hint),
     });
-    return { gameplay, crashes };
+    return { gameplay, crashes, stuckHints };
   }
 
-  it('floor-it reverse into the parked neighbour STOPS instead of crashing', () => {
+  it('floor-it reverse into the parked neighbour never crashes', () => {
     const { gameplay, crashes } = level37Gameplay();
     const st = gameplay.state;
     st.x = GHOST_POSE.x;
@@ -129,17 +134,20 @@ describe('RoadGameplay touch vs crash (ghost fix)', () => {
     // already valid; in-game the player is long past grace at this point).
     for (let i = 0; i < 32; i += 1) gameplay.update(1 / 60, input());
 
-    // Hold reverse full throttle for 4 s driving straight into the corner.
+    // Hold reverse full throttle for 4 s pressing into the corner.
     for (let i = 0; i < 240; i += 1) {
       gameplay.update(1 / 60, input({ gear: 'R', reverse: true, throttle: 1 }));
       expect(gameplay.isFailed, `failed at step ${i}: ${crashes.join(',')}`).toBe(false);
+      // Slide + de-penetration keep the overlap bounded: the car leans on the
+      // neighbour but NEVER sinks deep enough to be a real crash.
+      expect(gameplay.staticContactDepth, `sank at step ${i}`).toBeLessThan(1.5);
     }
     expect(gameplay.collisionCount).toBe(0);
     expect(crashes).toEqual([]);
-    // It must have actually TOUCHED (otherwise the test proves nothing) and
-    // stopped near the contact pose instead of sinking through.
+    // It must have actually TOUCHED (otherwise the test proves nothing).
+    // (The car MAY now slide along the body instead of freezing in place -
+    // that tangential motion is exactly the escape path.)
     expect(gameplay.lastGraze).not.toBeNull();
-    expect(Math.abs(st.x - GHOST_POSE.x)).toBeLessThan(6);
   });
 
   it('a real high-speed impact into a barrier still fails', () => {
@@ -180,5 +188,152 @@ describe('RoadGameplay touch vs crash (ghost fix)', () => {
     expect(factorySource).toContain('CAR_2D_LENGTH * SCALE_3D');
     expect(factorySource).toContain('CAR_2D_WIDTH * SCALE_3D');
     expect(CAR_2D_TOUCH_IMPACT_SPEED).toBeGreaterThan(0.95); // > max reverse speed
+  });
+});
+
+/**
+ * "Ne ileri ne geri" lockup fix: a car resting in shallow contact MUST be
+ * able to drive away. The response is slide + soft de-penetration, so the
+ * escaping motion is never rejected. These tests use a small deterministic
+ * level (no movers - real-level scanning lives in escape.test.ts) and put
+ * the car nose-first into a parked body at two depths (epsilon 0.05 and
+ * deep graze 1.2), asserting:
+ *   - reversing away MOVES the car and frees it within 60 frames,
+ *   - pressing INTO the body cannot deepen the overlap or fail the run,
+ *   - a wedged car (wall both sides) trips the 1.5 s stuck safety net
+ *     (escape push + "Sıkıştın, ters yöne git" toast).
+ */
+describe('RoadGameplay escape from contact (slide policy)', () => {
+  /** Open 800x600 box with one parked car in the middle + a 73-unit slot. */
+  function syntheticLevel(): any {
+    const t = 25;
+    return {
+      name: 'test',
+      parTime: 60,
+      start: { x: 150, y: 520, angle: 0 },
+      target: { x: 740, y: 560, angle: 0, w: 90, h: 50, tolD: 8, tolA: 0.12 },
+      walls: [
+        { x: 0, y: 0, w: 800, h: t },
+        { x: 0, y: 575, w: 800, h: t },
+        { x: 0, y: 0, w: t, h: 600 },
+        { x: 775, y: 0, w: t, h: 600 },
+        // Horizontal squeeze slot: faces at y=286 and y=359 (73 apart).
+        { x: 100, y: 213, w: 300, h: 73 },
+        { x: 100, y: 359, w: 300, h: 73 },
+      ],
+      parkedCars: [{ x: 550, y: 450, w: 78, h: 38, angle: 0 }],
+      cones: [],
+      movers: [],
+    };
+  }
+
+  function makeGameplay(stuckHints: string[]) {
+    const mesh = {
+      position: { set() {} },
+      rotation: { y: 0 },
+      userData: {} as Record<string, unknown>,
+    } as unknown as THREE.Object3D;
+    const gameplay = new RoadGameplay({
+      level: syntheticLevel(),
+      carMesh: mesh,
+      moverMeshes: [],
+      movers: [],
+      onCollision: () => {},
+      onComplete: () => {},
+      onStuck: (hint) => stuckHints.push(hint),
+    });
+    return gameplay;
+  }
+
+  /**
+   * Rest the car nose-first (+y heading) on the top face of the parked body
+   * at (550,450): face y = 450-18 = 432; slide until measured depth matches.
+   */
+  function pressIntoParked(gameplay: RoadGameplay, targetDepth: number) {
+    const st = gameplay.state;
+    st.angle = Math.PI / 2;
+    st.speed = 0;
+    st.x = 550;
+    st.y = 432 - 37 + targetDepth;
+    for (let i = 0; i < 25; i += 1) {
+      const d = gameplay.staticContactDepth;
+      if (Math.abs(d - targetDepth) < 0.01) break;
+      st.y += targetDepth - d;
+    }
+    expect(gameplay.staticContactDepth).toBeGreaterThan(0);
+    // Burn spawn grace while resting in the contact pose.
+    for (let i = 0; i < 32; i += 1) gameplay.update(1 / 60, input());
+    return { startX: st.x, startY: st.y };
+  }
+
+  for (const depth of [0.05, 1.2]) {
+    it(`depth ${depth}: reversing away escapes within 60 frames`, () => {
+      const gameplay = makeGameplay([]);
+      const { startX, startY } = pressIntoParked(gameplay, depth);
+      const st = gameplay.state;
+      for (let i = 0; i < 60 && Math.hypot(st.x - startX, st.y - startY) < 8; i += 1) {
+        gameplay.update(1 / 60, input({ gear: 'R', reverse: true, throttle: 1 }));
+      }
+      expect(gameplay.isFailed).toBe(false);
+      expect(Math.hypot(st.x - startX, st.y - startY), 'did not move').toBeGreaterThanOrEqual(8);
+      expect(gameplay.staticContactDepth).toBe(0);
+    });
+
+    it(`depth ${depth}: steering-away drive escapes too`, () => {
+      const gameplay = makeGameplay([]);
+      const { startX, startY } = pressIntoParked(gameplay, depth);
+      const st = gameplay.state;
+      for (let i = 0; i < 60 && Math.hypot(st.x - startX, st.y - startY) < 8; i += 1) {
+        gameplay.update(1 / 60, input({ gear: 'R', reverse: true, throttle: 1, steer: 0.6 }));
+      }
+      expect(gameplay.isFailed).toBe(false);
+      expect(Math.hypot(st.x - startX, st.y - startY), 'did not move').toBeGreaterThanOrEqual(8);
+    });
+
+    it(`depth ${depth}: pressing INTO the body is blocked but never fails`, () => {
+      const gameplay = makeGameplay([]);
+      pressIntoParked(gameplay, depth);
+      const st = gameplay.state;
+      for (let i = 0; i < 240; i += 1) {
+        gameplay.update(1 / 60, input({ gear: 'D', throttle: 0.5 }));
+        expect(gameplay.isFailed, `failed at step ${i}`).toBe(false);
+        // The car can lean/slide but never sink deep enough to be a crash.
+        expect(gameplay.staticContactDepth).toBeLessThan(1.5);
+        expect(st.y, 'passed through the parked body').toBeLessThan(450);
+      }
+    });
+  }
+
+  it('wedged in a tight slot: 1.5 s stuck net fires escape push + toast', () => {
+    const stuckHints: string[] = [];
+    const gameplay = makeGameplay(stuckHints);
+    const st = gameplay.state;
+    // 73-unit slot, 74-long car: 0.5 deep on the nose wall AND the tail wall.
+    st.x = 250;
+    st.y = 322.5;
+    st.angle = Math.PI / 2;
+    st.speed = 0;
+    expect(gameplay.staticContactDepth).toBeGreaterThan(0.4);
+    for (let i = 0; i < 32; i += 1) gameplay.update(1 / 60, input());
+    const before = { x: st.x, y: st.y };
+    let maxDisplacement = 0;
+    for (let i = 0; i < 150; i += 1) {
+      gameplay.update(1 / 60, input({ gear: 'D', throttle: 1 }));
+      expect(gameplay.isFailed, `failed at step ${i}`).toBe(false);
+      maxDisplacement = Math.max(maxDisplacement, Math.hypot(st.x - before.x, st.y - before.y));
+    }
+    // Throttle held in contact for 2.5 s without moving: the net MUST fire.
+    expect(stuckHints.length, 'stuck safety net never fired').toBeGreaterThanOrEqual(1);
+    expect(stuckHints[0]).toContain('Sıkıştın');
+    // The escape push actually displaced the car (it may oscillate back
+    // afterwards, so measure the largest excursion during the run).
+    expect(maxDisplacement).toBeGreaterThan(0.5);
+  });
+
+  it('broad escape harness exists as a separate suite', () => {
+    // Guard: the 50-level automated escape scan lives in escape.test.ts so
+    // it can be timed and reported on its own.
+    const source = readFileSync(new URL('./escape.test.ts', import.meta.url), 'utf8');
+    expect(source).toContain('escape harness');
   });
 });

@@ -1,6 +1,7 @@
 import { GameEngine } from './core/GameEngine';
 import { APP_CONFIG } from './config/appConfig';
 import { KeyboardInputAdapter } from './input/KeyboardInputAdapter';
+import { showGearToast } from './input/gearRules';
 import { TouchInputAdapter } from './input/TouchInputAdapter';
 import { JsonVehicleRepository } from './content/cars/JsonVehicleRepository';
 import { LEVEL_COUNT } from './content/maps/MapGenerator';
@@ -404,6 +405,11 @@ async function boot(): Promise<void> {
 
   engine.events.on('vehicle:collision', ({ tag }) => {
     lastCollisionTag = tag;
+  });
+
+  // Stuck safety net: gameplay applied a one-off escape push; tell the player.
+  engine.events.on('road:stuck', ({ hint }) => {
+    showGearToast(hint);
   });
 
   // --- road HUD (timer + parking progress) ---------------------------------
