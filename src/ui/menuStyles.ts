@@ -122,6 +122,13 @@ export const MENU_STYLES = `
   padding: 10px 14px 0;
   flex-wrap: wrap;
   flex: 0 0 auto;
+  /* Task 2: the tab bar stays pinned while the body scrolls (it is a direct
+     flex child above the scrolling body, so this also holds when the panel
+     is short). */
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: linear-gradient(180deg, #14181f 72%, rgba(20, 24, 31, 0));
 }
 .park-tab {
   padding: 11px 16px;

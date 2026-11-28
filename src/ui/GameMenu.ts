@@ -68,6 +68,8 @@ export class GameMenu {
   private readonly hudStarsEl: HTMLElement;
 
   private tab: MenuTab = 'levels';
+  /** Tab whose body is currently rendered (used to reset the scroll on switch). */
+  private renderedTab: MenuTab | null = null;
   private open_ = false;
   private currentLevelId: string;
   private garage: GarageScreen | null = null;
@@ -245,6 +247,8 @@ export class GameMenu {
     // The garage preview owns a WebGL canvas + RAF loop: stop it when another
     // tab (or the whole menu) is shown so idle frames cost nothing.
     if (this.tab !== 'garage' || !this.open_) this.garage?.hide();
+    const tabChanged = this.renderedTab !== this.tab;
+    this.renderedTab = this.tab;
     this.bodyEl.textContent = '';
     this.titleEl.textContent =
       this.tab === 'levels' ? 'Bölüm Seç' : this.tab === 'garage' ? 'Garaj' : 'Ayarlar';
@@ -252,6 +256,11 @@ export class GameMenu {
     if (this.tab === 'levels') this.renderLevels();
     else if (this.tab === 'garage') this.renderGarage();
     else this.renderSettings();
+
+    // Task 2: switching tabs must always start the new tab at the top. (A
+    // repaint of the SAME tab - level completed, settings changed - keeps the
+    // player's scroll position instead.)
+    if (tabChanged) this.bodyEl.scrollTop = 0;
   }
 
   private renderLevels(): void {
