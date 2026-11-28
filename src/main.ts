@@ -11,6 +11,7 @@ import { GameSettingsApplier } from './settings/GameSettingsApplier';
 import { LocalProgressService } from './progression/LocalProgressService';
 import { levelIdFor } from './progression/UnlockManager';
 import { GameMenu } from './ui/GameMenu';
+import { OrientationGate } from './ui/OrientationGate';
 import { vehicleRegistry } from './garage/VehicleRegistry';
 import { audioSystem, type AudioSystem } from './audio/AudioSystem';
 
@@ -336,6 +337,23 @@ async function boot(): Promise<void> {
     },
   });
 
+  // --- orientation gate (portrait phones; task 4) ---------------------------
+  // Pausing through this wrapper respects an open menu (which already pauses
+  // the loop and resumes it on close).
+  const orientationGate = new OrientationGate({
+    engine: {
+      stop: () => {
+        if (!menu.isOpen) engine.stop();
+      },
+      start: () => {
+        if (!menu.isOpen && !engine.isDisposed) engine.start();
+      },
+      get isDisposed() {
+        return engine.isDisposed;
+      },
+    },
+  });
+
   const playLevel = async (levelId: string): Promise<void> => {
     clearAdvance();
     hideLevelBanner();
@@ -467,6 +485,7 @@ async function boot(): Promise<void> {
     () => {
       clearAdvance();
       menu.dispose();
+      orientationGate.dispose();
       touch?.dispose();
       keyboard.dispose();
       engine.dispose();
@@ -477,6 +496,7 @@ async function boot(): Promise<void> {
 
   (globalThis as { __parkEngine?: GameEngine }).__parkEngine = engine;
   (globalThis as { __parkMenu?: GameMenu }).__parkMenu = menu;
+  (globalThis as { __parkOrientation?: OrientationGate }).__parkOrientation = orientationGate;
   (globalThis as { __parkProgress?: LocalProgressService }).__parkProgress = progress;
   (globalThis as { __parkAudio?: AudioSystem }).__parkAudio = audioSystem;
 }
