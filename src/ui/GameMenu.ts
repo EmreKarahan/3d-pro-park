@@ -97,8 +97,9 @@ export class GameMenu {
     menuButton.addEventListener('click', () => this.open());
 
     const left = document.createElement('div');
-    left.style.display = 'flex';
-    left.style.gap = '8px';
+    left.className = 'park-hud__group';
+    this.hudLevelEl.classList.add('park-hud__pill--level');
+    this.hudStarsEl.classList.add('park-hud__pill--stars');
     left.appendChild(this.hudLevelEl);
     left.appendChild(this.hudStarsEl);
 
@@ -293,7 +294,7 @@ export class GameMenu {
         name.className = 'park-level__name';
         name.textContent = level.name;
         name.style.cssText =
-          'font-size:9px;font-weight:600;opacity:0.75;max-width:100%;overflow:hidden;' +
+          'font-size:12px;font-weight:600;opacity:0.75;max-width:100%;overflow:hidden;' +
           'text-overflow:ellipsis;white-space:nowrap;';
         button.appendChild(name);
       }

@@ -97,8 +97,8 @@ export const GARAGE_STYLES = `
 .garage__swatches::-webkit-scrollbar { display: none; }
 .garage__swatch {
   flex: 0 0 auto;
-  width: 34px;
-  height: 34px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   border-radius: 50%;
   border: 2px solid rgba(255, 255, 255, 0.3);
@@ -164,8 +164,6 @@ export const GARAGE_STYLES = `
   .garage { gap: 6px; }
   .garage__stage { min-height: 56px; }
   .garage__meta { display: none; }
-  .garage__swatch { width: 28px; height: 28px; }
-  .garage__nav { width: 40px; height: 40px; }
 }
 @media (max-width: 520px) {
   .garage__name { font-size: 15px; }

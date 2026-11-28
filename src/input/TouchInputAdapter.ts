@@ -6,6 +6,13 @@ import { requestGear as requestGearRule } from './gearRules';
 const STYLE_ID = 'park-input-styles';
 
 const INPUT_STYLES = `
+/* --- responsive control sizing (task 5) ---------------------------------
+   Everything scales from the SHORT side of the viewport (vmin) so the same
+   layout works from a 320x568 phone to a 1080x810 tablet:
+   - landscape keeps the original arrangement (horn inside the wheel on the
+     left, gears -> brake -> gas on the right),
+   - portrait renders the same arrangement with smaller controls.
+   A hard 44px floor is applied to every touch target. */
 .park-input-overlay {
   position: absolute;
   inset: 0;
@@ -16,17 +23,27 @@ const INPUT_STYLES = `
   -webkit-user-select: none;
   -webkit-touch-callout: none;
   font-family: system-ui, -apple-system, sans-serif;
+  --ctl-edge: clamp(8px, 1.6vmin, 16px);
+  --ctl-gap: clamp(6px, 1.7vmin, 12px);
+  --ctl-wheel: clamp(112px, 38vmin, 190px);
+  --ctl-pedal-w: clamp(56px, 14vmin, 84px);
+  --ctl-brake-h: clamp(68px, 20vmin, 100px);
+  --ctl-gas-h: clamp(88px, 26vmin, 128px);
+  --ctl-gear: clamp(44px, 11.5vmin, 54px);
+  --ctl-font: clamp(12px, 2.4vmin, 14px);
 }
 .park-input-btn {
   pointer-events: auto;
   touch-action: none;
-  width: 78px;
-  height: 88px;
-  border-radius: 22px;
+  width: var(--ctl-pedal-w);
+  height: var(--ctl-brake-h);
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: clamp(14px, 3vmin, 22px);
   border: 1px solid rgba(255, 255, 255, 0.35);
   background: rgba(20, 22, 28, 0.55);
   color: #fff;
-  font-size: 14px;
+  font-size: var(--ctl-font);
   font-weight: 800;
   letter-spacing: 0.04em;
   display: flex;
@@ -37,7 +54,7 @@ const INPUT_STYLES = `
   -webkit-tap-highlight-color: transparent;
 }
 .park-input-btn[data-input="gas"] {
-  height: 108px;
+  height: var(--ctl-gas-h);
   background: rgba(21, 92, 58, 0.66);
   border-color: rgba(52, 211, 153, 0.65);
 }
@@ -53,10 +70,10 @@ const INPUT_STYLES = `
   pointer-events: auto;
   touch-action: none;
   position: absolute;
-  left: calc(var(--sai-left) + 14px);
-  bottom: calc(var(--sai-bottom) + 14px);
-  width: 148px;
-  height: 148px;
+  left: calc(var(--sai-left) + var(--ctl-edge));
+  bottom: calc(var(--sai-bottom) + var(--ctl-edge));
+  width: var(--ctl-wheel);
+  height: var(--ctl-wheel);
   border-radius: 50%;
   display: flex;
   align-items: center;
@@ -76,9 +93,9 @@ const INPUT_STYLES = `
 }
 .park-input-wheel__rim {
   position: absolute;
-  inset: 10px;
+  inset: 7%;
   border-radius: 50%;
-  border: 9px solid #e8edf4;
+  border: clamp(6px, 1.5vmin, 9px) solid #e8edf4;
   box-shadow: inset 0 0 10px rgba(0, 0, 0, 0.45);
 }
 .park-input-wheel__spoke {
@@ -90,17 +107,17 @@ const INPUT_STYLES = `
   transform-origin: 0 0;
 }
 .park-input-wheel__spoke--left {
-  width: 46px;
-  height: 9px;
+  width: 31%;
+  height: clamp(6px, 1.5vmin, 9px);
   transform: rotate(180deg) translateX(-1px);
 }
 .park-input-wheel__spoke--right {
-  width: 46px;
-  height: 9px;
+  width: 31%;
+  height: clamp(6px, 1.5vmin, 9px);
 }
 .park-input-wheel__spoke--down {
-  width: 9px;
-  height: 44px;
+  width: clamp(6px, 1.5vmin, 9px);
+  height: 30%;
   transform: rotate(90deg);
 }
 /* Horn pad sits in the middle of the wheel, exactly like a real steering wheel. */
@@ -110,16 +127,18 @@ const INPUT_STYLES = `
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 58px;
-  height: 58px;
-  margin: -29px 0 0 -29px;
+  width: 50%;
+  height: 50%;
+  margin: -25% 0 0 -25%;
+  min-width: 48px;
+  min-height: 48px;
   border-radius: 50%;
   border: 2px solid rgba(255, 255, 255, 0.6);
   background: linear-gradient(160deg, #3d4654, #1b2028);
   color: #fff;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 800;
-  letter-spacing: 0.08em;
+  letter-spacing: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -134,51 +153,54 @@ const INPUT_STYLES = `
 .park-input-wheel__marker {
   position: absolute;
   left: 50%;
-  top: 6px;
-  width: 4px;
-  height: 18px;
-  margin-left: -2px;
+  top: 4%;
+  width: clamp(3px, 0.9vmin, 4px);
+  height: 12%;
+  margin-left: calc(clamp(3px, 0.9vmin, 4px) / -2);
   border-radius: 2px;
   background: #ff6b35;
 }
 .park-input-wheel__hint {
   position: absolute;
-  bottom: -18px;
   left: 0;
   right: 0;
+  bottom: 13%;
   text-align: center;
-  font-size: 10px;
-  letter-spacing: 0.12em;
-  color: rgba(255, 255, 255, 0.55);
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  color: rgba(255, 255, 255, 0.5);
   text-transform: uppercase;
+  pointer-events: none;
 }
 
 /* Right-hand controls: gears, then brake, then gas (left -> right). */
 .park-input-right {
   position: absolute;
-  right: calc(var(--sai-right) + 14px);
-  bottom: calc(var(--sai-bottom) + 14px);
+  right: calc(var(--sai-right) + var(--ctl-edge));
+  bottom: calc(var(--sai-bottom) + var(--ctl-edge));
   display: flex;
   align-items: flex-end;
-  gap: 12px;
+  gap: var(--ctl-gap);
   pointer-events: none;
 }
 .park-input-gears {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: clamp(3px, 0.9vmin, 6px);
   pointer-events: none;
 }
 .park-input-gear {
   pointer-events: auto;
   touch-action: none;
-  width: 48px;
-  height: 44px;
-  border-radius: 12px;
+  width: var(--ctl-gear);
+  height: var(--ctl-gear);
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: clamp(9px, 2vmin, 12px);
   border: 1px solid rgba(255, 255, 255, 0.3);
   background: rgba(20, 22, 28, 0.62);
   color: #fff;
-  font-size: 14px;
+  font-size: var(--ctl-font);
   font-weight: 700;
   -webkit-tap-highlight-color: transparent;
 }
@@ -189,28 +211,40 @@ const INPUT_STYLES = `
 .park-input-pedals {
   display: flex;
   align-items: flex-end;
-  gap: 12px;
+  gap: var(--ctl-gap);
   pointer-events: none;
 }
 
-@media (max-width: 520px) {
-  .park-input-wheel { width: 112px; height: 112px; }
-  .park-input-wheel__rim { inset: 7px; border-width: 6px; }
-  .park-input-wheel__horn { width: 46px; height: 46px; margin: -23px 0 0 -23px; font-size: 8px; }
-  .park-input-wheel__spoke--left,
-  .park-input-wheel__spoke--right { width: 34px; height: 7px; }
-  .park-input-wheel__spoke--down { width: 7px; height: 32px; }
-  .park-input-wheel__hint { bottom: -15px; font-size: 9px; }
-  .park-input-btn { width: 52px; height: 58px; font-size: 11px; border-radius: 14px; }
-  .park-input-btn[data-input="gas"] { height: 74px; }
-  /* Touch targets stay >= 44x44 even on the smallest phones. */
-  .park-input-gear { width: 44px; height: 44px; font-size: 12px; border-radius: 10px; }
-  .park-input-right { gap: 5px; right: calc(var(--sai-right) + 8px); }
-  .park-input-pedals { gap: 5px; }
-  .park-input-gears { gap: 3px; }
-  .park-input-wheel { left: calc(var(--sai-left) + 8px); }
+/* Portrait phones (task 5, secondary layout): same arrangement - wheel at the
+   bottom left, gears/brake/gas at the bottom right - just smaller so both
+   thumbs reach them and the play area stays visible. */
+@media (orientation: portrait) and (max-width: 599px) {
+  .park-input-overlay {
+    --ctl-edge: clamp(8px, 2.4vw, 14px);
+    --ctl-gap: clamp(8px, 2.6vw, 12px);
+    --ctl-wheel: clamp(92px, 25.5vw, 132px);
+    --ctl-pedal-w: clamp(48px, 12.4vw, 64px);
+    --ctl-brake-h: clamp(60px, 15vw, 84px);
+    --ctl-gas-h: clamp(76px, 19vw, 104px);
+    --ctl-gear: clamp(44px, 11.2vw, 50px);
+  }
+  .park-input-wheel__hint { display: none; }
+}
+/* Very small phones (short side < 360px): keep 44px targets but tighten gaps
+   so the wheel and the pedal cluster never touch. */
+@media (max-width: 359px) {
+  .park-input-overlay { --ctl-gap: 8px; --ctl-edge: 8px; }
+  .park-input-wheel { --ctl-wheel: 92px; }
+}
+/* Wide tablets: cap the overlay so it never dominates the 3D view. */
+@media (min-width: 900px) {
+  .park-input-overlay {
+    --ctl-wheel: clamp(150px, 26vmin, 190px);
+    --ctl-pedal-w: clamp(64px, 10vmin, 84px);
+  }
 }
 `;
+
 
 
 export interface TouchInputAdapterOptions {

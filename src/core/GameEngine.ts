@@ -1167,6 +1167,34 @@ export class GameEngine {
         window.removeEventListener('resize', handleResize);
         window.removeEventListener('orientationchange', handleResize);
       }, 'window-resize+orientationchange');
+
+      // Mobile browsers change the visual viewport when the URL bar collapses
+      // (and on foldables when the hinge state changes) without always firing
+      // a window resize; follow it so the canvas never keeps a stale size.
+      const vv = window.visualViewport;
+      if (vv) {
+        const handleVisualResize = (): void => {
+          this.resize();
+        };
+        vv.addEventListener('resize', handleVisualResize);
+        vv.addEventListener('scroll', handleVisualResize);
+        this.resizeDisposables.addFn(() => {
+          vv.removeEventListener('resize', handleVisualResize);
+          vv.removeEventListener('scroll', handleVisualResize);
+        }, 'visual-viewport');
+      }
+
+      // Orientation flips often report the OLD viewport during the event:
+      // measure once more on the next frame so the projection always matches.
+      const handleOrientation = (): void => {
+        requestAnimationFrame(() => {
+          this.resize();
+        });
+      };
+      window.addEventListener('orientationchange', handleOrientation);
+      this.resizeDisposables.addFn(() => {
+        window.removeEventListener('orientationchange', handleOrientation);
+      }, 'orientation-next-frame');
     }
   }
 }

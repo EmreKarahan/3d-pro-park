@@ -10,7 +10,12 @@
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
-    "verify:road": "node tools/verify-road.cjs"
+    "verify:road": "node tools/verify-road.cjs",
+    "verify:safearea": "node tools/safearea.cjs",
+    "verify:menu": "node tools/menu.cjs",
+    "verify:orientation": "node tools/orientation.cjs",
+    "verify:responsive": "node tools/responsive.cjs",
+    "icons": "node tools/make-icons.cjs"
   },
   "dependencies": {
     "three": "0.187.0"

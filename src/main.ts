@@ -12,6 +12,7 @@ import { LocalProgressService } from './progression/LocalProgressService';
 import { levelIdFor } from './progression/UnlockManager';
 import { GameMenu } from './ui/GameMenu';
 import { OrientationGate } from './ui/OrientationGate';
+import { ensureResponsiveStyles } from './ui/responsiveStyles';
 import { vehicleRegistry } from './garage/VehicleRegistry';
 import { audioSystem, type AudioSystem } from './audio/AudioSystem';
 
@@ -110,36 +111,32 @@ function ensureRoadHud(): RoadHud | null {
   if (!hud) {
     hud = document.createElement('div');
     hud.id = ROAD_HUD_ID;
-    hud.style.cssText =
-      'position:absolute;left:50%;top:calc(var(--sai-top) + 58px);' +
-      'transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;' +
-      'pointer-events:none;font:700 15px system-ui,sans-serif;color:#fff;' +
-      'text-shadow:0 2px 6px rgba(0,0,0,0.55);';
+    hud.className = 'park-road-hud';
 
     const time = document.createElement('div');
+    time.className = 'park-road-hud__time';
     time.textContent = '0.0 sn';
 
     const barWrap = document.createElement('div');
-    barWrap.style.cssText =
-      'width:190px;height:10px;border-radius:6px;background:rgba(10,20,30,0.55);' +
-      'border:1px solid rgba(255,255,255,0.4);overflow:hidden;opacity:0;transition:opacity 0.2s;';
+    barWrap.className = 'park-road-hud__bar';
 
     const barFill = document.createElement('div');
-    barFill.style.cssText = 'height:100%;width:0%;background:#34d399;transition:width 0.08s linear;';
+    barFill.className = 'park-road-hud__fill';
     barWrap.appendChild(barFill);
 
     hud.appendChild(time);
     hud.appendChild(barWrap);
     root.appendChild(hud);
   }
-  const time = hud.querySelector<HTMLElement>('div');
-  const barWrap = hud.querySelectorAll<HTMLElement>('div')[1] ?? null;
+  const time = hud.querySelector<HTMLElement>('.park-road-hud__time');
+  const barWrap = hud.querySelector<HTMLElement>('.park-road-hud__bar');
   const barFill = barWrap?.firstElementChild as HTMLElement | null;
   if (!time || !barWrap || !barFill) return null;
   return { root: hud, time, barFill, barWrap };
 }
 
 async function boot(): Promise<void> {
+  ensureResponsiveStyles();
   const container = document.getElementById('game-container');
   const statusEl = document.getElementById('boot-status');
   const uiRoot = uiRootElement();
@@ -237,23 +234,28 @@ async function boot(): Promise<void> {
   // --- camera controls (cycle + drag-to-look) ------------------------------
   const camButton = document.createElement('button');
   camButton.type = 'button';
-  camButton.textContent = '📷 Kamera';
+  camButton.className = 'park-cam';
   camButton.setAttribute('aria-label', 'Kamera modunu değiştir');
-  camButton.style.cssText =
-      'position:fixed;right:calc(var(--sai-right) + 12px);top:calc(var(--sai-top) + 56px);' +
-    'z-index:70;pointer-events:auto;padding:8px 12px;border-radius:10px;border:1px solid rgba(255,255,255,0.35);' +
-    'background:rgba(12,26,40,0.72);color:#fff;font:600 13px system-ui,sans-serif;cursor:pointer;' +
-    'max-width:calc(100vw - var(--sai-left) - var(--sai-right) - 24px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+  const camIcon = document.createElement('span');
+  camIcon.setAttribute('aria-hidden', 'true');
+  camIcon.textContent = '📷';
+  const camLabel = document.createElement('span');
+  camLabel.className = 'park-cam__label';
+  camLabel.textContent = 'Kamera';
+  camButton.appendChild(camIcon);
+  camButton.appendChild(camLabel);
   uiRoot.appendChild(camButton);
 
+  const setCameraLabel = (name: string): void => {
+    camLabel.textContent = name.split('·')[0]?.trim() ?? name;
+    camButton.setAttribute('aria-label', `Kamera modu: ${name}. Değiştirmek için dokun.`);
+  };
   const cycleCamera = (): void => {
     const name = engine.cycleCameraMode();
-    if (name) camButton.textContent = `📷 ${name.split('·')[0]?.trim() ?? name}`;
+    if (name) setCameraLabel(name);
   };
   camButton.addEventListener('click', cycleCamera);
-  engine.events.on('road:camera', ({ mode }) => {
-    camButton.textContent = `📷 ${mode.split('·')[0]?.trim() ?? mode}`;
-  });
+  engine.events.on('road:camera', ({ mode }) => setCameraLabel(mode));
   window.addEventListener('keydown', (event) => {
     if (event.key === 'c' || event.key === 'C') cycleCamera();
   });

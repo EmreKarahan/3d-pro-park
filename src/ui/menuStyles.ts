@@ -9,38 +9,58 @@ export const MENU_STYLE_ID = 'park-menu-styles';
 export const MENU_STYLES = `
 .park-hud {
   position: absolute;
-  top: calc(var(--sai-top) + 10px);
-  left: calc(var(--sai-left) + 10px);
-  right: calc(var(--sai-right) + 10px);
+  top: calc(var(--sai-top) + clamp(6px, 1.6vmin, 10px));
+  left: calc(var(--sai-left) + clamp(6px, 1.6vmin, 10px));
+  right: calc(var(--sai-right) + clamp(6px, 1.6vmin, 10px));
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: clamp(6px, 1.6vmin, 10px);
   pointer-events: none;
   z-index: 55;
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.park-hud__group {
+  display: flex;
+  align-items: center;
+  gap: clamp(6px, 1.6vmin, 8px);
+  min-width: 0;
+  flex: 0 1 auto;
 }
 .park-hud__pill {
   pointer-events: auto;
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 7px 13px;
+  padding: clamp(6px, 1.6vmin, 7px) clamp(9px, 2.4vmin, 13px);
   border-radius: 999px;
   background: rgba(12, 15, 19, 0.72);
   border: 1px solid rgba(255, 255, 255, 0.22);
   color: #eef3f9;
-  font-size: 13px;
+  font-size: clamp(12px, 2.6vmin, 13px);
   font-weight: 650;
   letter-spacing: 0.01em;
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
 }
+.park-hud__pill--level { flex: 0 1 auto; }
+.park-hud__pill--stars { flex: 0 0 auto; }
 .park-hud__pill--button {
   cursor: pointer;
   border-color: rgba(255, 255, 255, 0.4);
   background: rgba(255, 107, 53, 0.9);
   color: #fff;
+  /* 44px tap target on every device (task 5). */
+  min-height: 44px;
+  min-width: 44px;
+  flex: 0 0 auto;
+  justify-content: center;
+  touch-action: manipulation;
 }
 .park-hud__pill--button:active { transform: scale(0.97); }
 .park-hud__stars { color: #ffd166; letter-spacing: 0.06em; }
@@ -159,7 +179,7 @@ export const MENU_STYLES = `
   overflow-x: hidden;
   flex: 1 1 auto;
   min-height: 0;
-  max-height: calc(100dvh - 140px);
+  max-height: 100%;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
   touch-action: pan-y;
@@ -202,7 +222,7 @@ export const MENU_STYLES = `
 /* --- level grid ---------------------------------------------------------- */
 .park-levels {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
   gap: 10px;
 }
 .park-level {
@@ -230,7 +250,7 @@ export const MENU_STYLES = `
   box-shadow: 0 0 0 2px rgba(255, 107, 53, 0.35) inset;
 }
 .park-level__num { font-size: 15px; font-weight: 800; }
-.park-level__stars { font-size: 11px; letter-spacing: 0.12em; color: #ffd166; min-height: 14px; }
+.park-level__stars { font-size: 12px; letter-spacing: 0.12em; color: #ffd166; min-height: 14px; }
 .park-level__stars--empty { color: rgba(255, 255, 255, 0.22); }
 .park-level__lock { font-size: 12px; opacity: 0.7; }
 
@@ -241,7 +261,7 @@ export const MENU_STYLES = `
   .park-menu__panel { border-radius: 14px; max-height: calc(100dvh - 12px); }
   .park-menu__head { padding: 7px 14px; }
   .park-menu__title { font-size: 15px; }
-  .park-menu__close { width: 40px; height: 40px; }
+  .park-menu__close { width: 44px; height: 44px; }
   .park-menu__tabs { padding: 6px 12px 0; gap: 5px; }
   .park-tab { padding: 7px 12px; min-height: 44px; }
   .park-menu__body { padding: 10px 14px 12px; max-height: none; }
@@ -285,10 +305,11 @@ export const MENU_STYLES = `
   background: rgba(255, 255, 255, 0.045);
   border: 1px solid rgba(255, 255, 255, 0.09);
 }
-.park-setting__label { font-size: 13px; font-weight: 650; }
-.park-setting__hint { font-size: 11px; color: #93a3b4; margin-top: 2px; }
+.park-setting__label { font-size: clamp(12px, 2.6vmin, 13px); font-weight: 650; }
+.park-setting__hint { font-size: 12px; color: #93a3b4; margin-top: 2px; }
 .park-toggle {
   min-width: 62px;
+  min-height: 44px;
   padding: 8px 12px;
   border-radius: 10px;
   border: 1px solid rgba(255, 255, 255, 0.22);
@@ -297,6 +318,7 @@ export const MENU_STYLES = `
   font-size: 12px;
   font-weight: 800;
   cursor: pointer;
+  touch-action: manipulation;
 }
 .park-toggle[aria-pressed="true"] {
   background: rgba(46, 204, 113, 0.8);
@@ -305,6 +327,7 @@ export const MENU_STYLES = `
 }
 .park-reset {
   margin-top: 6px;
+  min-height: 44px;
   padding: 10px 14px;
   border-radius: 10px;
   border: 1px solid rgba(255, 120, 120, 0.5);
@@ -314,6 +337,7 @@ export const MENU_STYLES = `
   font-weight: 700;
   cursor: pointer;
   align-self: flex-start;
+  touch-action: manipulation;
 }
 
 .park-menu__foot {
@@ -325,6 +349,7 @@ export const MENU_STYLES = `
 }
 .park-cta {
   flex: 1 1 160px;
+  min-height: 48px;
   padding: 13px 18px;
   border-radius: 13px;
   border: none;
@@ -334,6 +359,7 @@ export const MENU_STYLES = `
   font-weight: 800;
   letter-spacing: 0.02em;
   cursor: pointer;
+  touch-action: manipulation;
 }
 .park-cta:active { transform: scale(0.985); }
 .park-cta--ghost {
@@ -343,8 +369,40 @@ export const MENU_STYLES = `
 }
 .park-hint {
   margin: 8px 0 0;
-  font-size: 11px;
+  font-size: 12px;
   color: #8b9aab;
   line-height: 1.5;
+}
+
+/* --- responsive breakpoints (task 5) -------------------------------------
+   Sizing by the short side keeps the menu readable and unclipped from 320px
+   phones up to tablets; the layout itself only needs a few structural
+   switches. */
+.park-tab {
+  font-size: clamp(12px, 2.6vmin, 13px);
+  padding: clamp(8px, 2vmin, 11px) clamp(9px, 2.6vmin, 16px);
+}
+.park-menu__title { font-size: clamp(14px, 3.6vmin, 17px); }
+.park-level__name { font-size: 12px; }
+
+/* Very small phones (< 360px wide): tighter gutters, wrapping setting rows. */
+@media (max-width: 359px) {
+  .park-menu { padding-left: calc(var(--sai-left) + 6px); padding-right: calc(var(--sai-right) + 6px); }
+  .park-menu__body { padding: 10px; }
+  .park-menu__head { padding: 10px 12px; }
+  .park-setting { flex-wrap: wrap; row-gap: 8px; }
+  .park-slider { width: 100%; min-width: 0; }
+  .park-levels { grid-template-columns: repeat(auto-fill, minmax(80px, 1fr)); gap: 8px; }
+}
+
+/* Tablets / desktop: roomier cards, never more than a readable row. */
+@media (min-width: 700px) {
+  .park-levels { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
+}
+
+/* Landscape phones: cap the body width so long lines stay readable. */
+@media (orientation: landscape) and (max-height: 480px) {
+  .park-settings { max-width: 100%; }
+  .park-setting { padding: 9px 12px; }
 }
 `;
