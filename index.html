@@ -13,13 +13,51 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="format-detection" content="telephone=no" />
     <title>3D Pro Park</title>
+    <script>
+      /*
+       * Dev/test hook: `?sai=r62,t0,b21,l62` overrides the safe-area insets
+       * (right/top/bottom/left, px). Lets a desktop browser emulate a notch
+       * exactly like a phone reports it, so HUD/controls can be measured.
+       */
+      (function () {
+        try {
+          var raw = new URLSearchParams(location.search).get('sai');
+          if (!raw) return;
+          var map = { t: '--sai-top', r: '--sai-right', b: '--sai-bottom', l: '--sai-left' };
+          raw.split(',').forEach(function (part) {
+            var kv = part.split(':');
+            var key = kv[0] && kv[0].trim();
+            var value = kv[1];
+            if (!key || !map[key] || value === undefined) return;
+            var px = Math.max(0, Number(value));
+            if (!isFinite(px)) return;
+            document.documentElement.style.setProperty(map[key], px + 'px');
+          });
+        } catch (e) {
+          /* never break boot for a debug param */
+        }
+      })();
+    </script>
     <style>
       :root {
         color-scheme: dark;
-        --safe-top: env(safe-area-inset-top, 0px);
-        --safe-right: env(safe-area-inset-right, 0px);
-        --safe-bottom: env(safe-area-inset-bottom, 0px);
-        --safe-left: env(safe-area-inset-left, 0px);
+        /*
+         * Safe-area insets, single source of truth for the whole UI.
+         * Every HUD/control/menu offset uses these four variables, so:
+         *  - real devices get the notch/status-bar values from `env()`,
+         *  - tests/emulation can override them in one place
+         *    (`--sai-right: 62px` etc.) to measure notch collisions,
+         *  - a browser without safe-area support falls back to 0.
+         */
+        --sai-top: env(safe-area-inset-top, 0px);
+        --sai-right: env(safe-area-inset-right, 0px);
+        --sai-bottom: env(safe-area-inset-bottom, 0px);
+        --sai-left: env(safe-area-inset-left, 0px);
+        /* Legacy aliases kept for older inline styles. */
+        --safe-top: var(--sai-top);
+        --safe-right: var(--sai-right);
+        --safe-bottom: var(--sai-bottom);
+        --safe-left: var(--sai-left);
         --bg: #0b0f14;
         --fg: #e6edf5;
       }

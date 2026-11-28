@@ -110,7 +110,7 @@ function ensureRoadHud(): RoadHud | null {
     hud = document.createElement('div');
     hud.id = ROAD_HUD_ID;
     hud.style.cssText =
-      'position:absolute;left:50%;top:calc(env(safe-area-inset-top,0px) + 58px);' +
+      'position:absolute;left:50%;top:calc(var(--sai-top) + 58px);' +
       'transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;' +
       'pointer-events:none;font:700 15px system-ui,sans-serif;color:#fff;' +
       'text-shadow:0 2px 6px rgba(0,0,0,0.55);';
@@ -239,9 +239,10 @@ async function boot(): Promise<void> {
   camButton.textContent = '📷 Kamera';
   camButton.setAttribute('aria-label', 'Kamera modunu değiştir');
   camButton.style.cssText =
-    'position:fixed;right:12px;top:calc(env(safe-area-inset-top,0px) + 56px);z-index:70;' +
-    'pointer-events:auto;padding:8px 12px;border-radius:10px;border:1px solid rgba(255,255,255,0.35);' +
-    'background:rgba(12,26,40,0.72);color:#fff;font:600 13px system-ui,sans-serif;cursor:pointer;';
+      'position:fixed;right:calc(var(--sai-right) + 12px);top:calc(var(--sai-top) + 56px);' +
+    'z-index:70;pointer-events:auto;padding:8px 12px;border-radius:10px;border:1px solid rgba(255,255,255,0.35);' +
+    'background:rgba(12,26,40,0.72);color:#fff;font:600 13px system-ui,sans-serif;cursor:pointer;' +
+    'max-width:calc(100vw - var(--sai-left) - var(--sai-right) - 24px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
   uiRoot.appendChild(camButton);
 
   const cycleCamera = (): void => {

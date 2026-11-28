@@ -9,9 +9,9 @@ export const MENU_STYLE_ID = 'park-menu-styles';
 export const MENU_STYLES = `
 .park-hud {
   position: absolute;
-  top: calc(env(safe-area-inset-top, 0px) + 10px);
-  left: calc(env(safe-area-inset-left, 0px) + 10px);
-  right: calc(env(safe-area-inset-right, 0px) + 10px);
+  top: calc(var(--sai-top) + 10px);
+  left: calc(var(--sai-left) + 10px);
+  right: calc(var(--sai-right) + 10px);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -57,10 +57,10 @@ export const MENU_STYLES = `
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: calc(env(safe-area-inset-top, 0px) + 12px)
-           calc(env(safe-area-inset-right, 0px) + 12px)
-           calc(env(safe-area-inset-bottom, 0px) + 12px)
-           calc(env(safe-area-inset-left, 0px) + 12px);
+  padding: calc(var(--sai-top) + 12px)
+           calc(var(--sai-right) + 12px)
+           calc(var(--sai-bottom) + 12px)
+           calc(var(--sai-left) + 12px);
   background: rgba(6, 8, 11, 0.78);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);

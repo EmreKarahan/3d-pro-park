@@ -24,7 +24,7 @@ export function showGearToast(text: string, ms = 1500): void {
     toastEl = document.createElement('div');
     toastEl.setAttribute('data-gear-toast', '');
     toastEl.style.cssText =
-      'position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 104px);' +
+      'position:fixed;left:50%;top:calc(var(--sai-top) + 104px);' +
       'transform:translateX(-50%);padding:9px 18px;border-radius:999px;' +
       'background:rgba(12,15,19,0.92);color:#ffd9c6;' +
       'border:1px solid rgba(255,107,53,0.65);font:700 13px system-ui,sans-serif;' +

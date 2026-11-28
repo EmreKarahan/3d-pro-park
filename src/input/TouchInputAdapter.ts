@@ -53,8 +53,8 @@ const INPUT_STYLES = `
   pointer-events: auto;
   touch-action: none;
   position: absolute;
-  left: calc(env(safe-area-inset-left, 0px) + 14px);
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
+  left: calc(var(--sai-left) + 14px);
+  bottom: calc(var(--sai-bottom) + 14px);
   width: 148px;
   height: 148px;
   border-radius: 50%;
@@ -156,8 +156,8 @@ const INPUT_STYLES = `
 /* Right-hand controls: gears, then brake, then gas (left -> right). */
 .park-input-right {
   position: absolute;
-  right: calc(env(safe-area-inset-right, 0px) + 14px);
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
+  right: calc(var(--sai-right) + 14px);
+  bottom: calc(var(--sai-bottom) + 14px);
   display: flex;
   align-items: flex-end;
   gap: 12px;
@@ -205,10 +205,10 @@ const INPUT_STYLES = `
   .park-input-btn[data-input="gas"] { height: 74px; }
   /* Touch targets stay >= 44x44 even on the smallest phones. */
   .park-input-gear { width: 44px; height: 44px; font-size: 12px; border-radius: 10px; }
-  .park-input-right { gap: 5px; right: calc(env(safe-area-inset-right, 0px) + 8px); }
+  .park-input-right { gap: 5px; right: calc(var(--sai-right) + 8px); }
   .park-input-pedals { gap: 5px; }
   .park-input-gears { gap: 3px; }
-  .park-input-wheel { left: calc(env(safe-area-inset-left, 0px) + 8px); }
+  .park-input-wheel { left: calc(var(--sai-left) + 8px); }
 }
 `;
 
