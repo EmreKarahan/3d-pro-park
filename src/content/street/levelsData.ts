@@ -441,12 +441,23 @@ const LEVELS = [
         cones: [cone(400, 330), cone(760, 330)],
         movers: [mover(582, 160, 0, 0.95, 582, 582, 160, 490, '#06b6d4')]
     },
-    { // 36  Kör Köşe: yılan gibi üç sokak
+    { // 36  Yılan Sokak: üç şeritli "yılan" (kolaylaştırıldı — geniş park koridoru)
         name: "Yılan Sokak", parTime: 42,
         start: { x: 170, y: 165, angle: 0 },
-        target: { x: 900, y: 490, angle: 0 },
-        walls: [...frame(80, 75, 1120, 575), { x: 105, y: 235, w: 700, h: 25 }, { x: 295, y: 405, w: 800, h: 25 }],
-        parkedCars: [pcar(600, 282, 0, '#ef4444'), pcar(450, 383, 0, '#f59e0b'), ...parSlot(900, 490, 0, 26, '#10b981', '#a855f7')],
+        // Hedef park koridorunun ortasında (koridor 403..550, merkez ~476).
+        target: { x: 900, y: 476, angle: 0 },
+        // Bariyerler: üst 128, orta 125, PARK koridoru 147 birim.
+        // (Eskiden 135 / 145 / 120, hedef y=490 ve c=26 idi.) Ölçümle seçildi:
+        // park koridoru ≥145 olunca paralel manevra için yeterli yan şerit kalıyor.
+        walls: [
+            ...frame(80, 75, 1120, 575),
+            { x: 105, y: 228, w: 700, h: 25 },
+            { x: 295, y: 378, w: 800, h: 25 }
+        ],
+        // Orta koridordaki iki araç kaldırıldı: dar koridorda zorunlu S manevrası
+        // yaratıyorlardı. Hedefin yanındaki paralel komşular artık c=70 ile
+        // yerleştiriliyor (eskiden c=26 idi → yalnızca 13 birim yan pay).
+        parkedCars: [...parSlot(900, 476, 0, 70, '#10b981', '#a855f7')],
         cones: [],
         movers: []
     },
@@ -650,6 +661,12 @@ LEVELS.forEach((lv, i) => {
     lv.target.tolD = tr.d; lv.target.tolA = tr.a;
 });
 
+// 36. bölüm ("Yılan Sokak") istisnası: üç şeritli düzeni 31-40 basamağının
+// varsayılanından (tolD=9, tolA=0.09) daha affedici olsun — oyuncu yarım araç
+// boyu kaçırsa bile park saysın. Yalnızca bu bölümü etkiler.
+LEVELS[35].target.tolD = 14;
+LEVELS[35].target.tolA = 0.13;
+
 // ==========================================
 // BÖLÜM DEKORU: şerit çizgileri, yaya geçidi, tabela, ışık, kasis, bariyer
 // paint: yol üstü boyalar | props: 3D nesneler (hepsi kaldırım üstünde ya da yol kenarında)
@@ -735,7 +752,7 @@ D(32, [['path', [[140, 200], [930, 200], [930, 330]]], ['arrow', 300, 200, 0]], 
 D(33, crossPaint(false), [...crossProps, ['sign', 'nopark', 250, 408, PI / 2], ['sign', 'ped', 470, 242, PI]]);
 D(34, crossPaint(false), crossProps);
 D(35, [['path', [[140, 460], [410, 460], [410, 180], [590, 180], [590, 460], [770, 460], [770, 180], [950, 180], [950, 260]]]], [botSign('work', 410), topSign('oneway', 590)]);
-D(36, [['path', [[140, 165], [840, 165], [840, 330], [250, 330], [250, 490], [820, 490]]]], [topSign('oneway', 500, 94), ['sign', 'work', 600, 576 - 20, -PI / 2]]);
+D(36, [['path', [[140, 165], [840, 165], [840, 315], [250, 315], [250, 476], [860, 476]]]], [topSign('oneway', 500, 94), ['sign', 'work', 600, 556, -PI / 2]]);
 D(37, [['path', [[140, 330], [1075, 330]]], ['arrow', 300, 400, 0]], [topSign('ped', 600, 129), botSign('nopark', 240, 521)]);
 D(38, [['path', [[140, 325], [1075, 325]]], ['zebra', 500, 320, 40, 80, 'y']], [topSign('ped', 520), botSign('work', 520)]);
 D(39, [['path', [[140, 325], [140, 180], [1000, 180], [1000, 480], [140, 480]]]], [topSign('oneway', 600), botSign('nopark', 300)]);

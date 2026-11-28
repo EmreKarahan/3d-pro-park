@@ -472,6 +472,64 @@ export class GameEngine {
 
     StreetScene.build(level as unknown as StreetLevel, root, index, renderer.capabilities.getMaxAnisotropy());
 
+    // Debug collider overlay for the street/road levels (`?debug=1`). Without
+    // this the street pipeline drew no boxes, so "ghost collision" reports could
+    // not be checked against the geometry. Same 2D arrays as the physics.
+    {
+      const params =
+        typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+      const debug =
+        params !== null &&
+        (params.get('debugRoad') === '1' ||
+          params.get('debug') === 'colliders' ||
+          params.get('debug') === '1' ||
+          params.get('debug') === 'true');
+      if (debug) {
+        const material = new THREE.MeshBasicMaterial({
+          color: 0xff2222,
+          transparent: true,
+          opacity: 0.32,
+          depthWrite: false,
+        });
+        const geometries: THREE.BufferGeometry[] = [];
+        const addBox = (
+          w2d: number,
+          h2d: number,
+          x2d: number,
+          y2d: number,
+          angle = 0,
+          height = 0.7,
+        ): void => {
+          const geo = new THREE.BoxGeometry(w2d * 0.1, height, h2d * 0.1);
+          geometries.push(geo);
+          const mesh = new THREE.Mesh(geo, material);
+          mesh.position.set(to3DX(x2d), 0.35, to3DZ(y2d));
+          mesh.rotation.y = -angle;
+          mesh.name = 'debug-collider';
+          root.add(mesh);
+        };
+        // Walls are TOP-LEFT rects -> centre.
+        for (const w of level.walls) addBox(w.w, w.h, w.x + w.w / 2, w.y + w.h / 2);
+        for (const p of level.parkedCars) addBox(p.w - 2, p.h - 2, p.x, p.y, p.angle);
+        for (const m of level.movers) addBox(m.w - 2, m.h - 2, m.x, m.y, m.angle);
+        for (const c of level.cones) {
+          const radius = (c.r ?? 10) * 0.1;
+          const geo = new THREE.CylinderGeometry(radius, radius, 0.7, 12);
+          geometries.push(geo);
+          const mesh = new THREE.Mesh(geo, material);
+          mesh.position.set(to3DX(c.x), 0.35, to3DZ(c.y));
+          mesh.name = 'debug-collider';
+          root.add(mesh);
+        }
+        // Release with the level.
+        const disposeOverlay = (): void => {
+          for (const geo of geometries) geo.dispose();
+          material.dispose();
+        };
+        root.userData['disposeDebugOverlay'] = disposeOverlay;
+      }
+    }
+
     const carFactory = new RoadCarFactory();
     await carFactory.prepare();
 
@@ -705,6 +763,7 @@ export class GameEngine {
         markerTexture.dispose();
         for (const geo of debugGeometries) geo.dispose();
         debugMaterial?.dispose();
+        (root.userData['disposeDebugOverlay'] as (() => void) | undefined)?.();
         released.push('road:cones+marker');
         root.removeFromParent();
         root.clear();
