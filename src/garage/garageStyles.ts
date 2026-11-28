@@ -1,16 +1,21 @@
 /** Garage tab styles (injected once by `GarageScreen`). */
 export const GARAGE_STYLES = `
+/* The garage fills the menu body (task 3): preview takes the free space, a
+   sticky action bar at the bottom always keeps SEÇ reachable - even at
+   780x360 where the old layout pushed it below the fold. */
 .garage {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 8px;
   min-height: 0;
+  height: auto;
 }
 .garage__stage {
   position: relative;
+  flex: 1 1 0;
   width: 100%;
-  aspect-ratio: 16 / 9;
-  max-height: min(46dvh, 340px);
+  min-height: 60px;
+  max-height: 60dvh;
   border-radius: 16px;
   background:
     radial-gradient(ellipse at 50% 105%, rgba(90, 130, 170, 0.30), transparent 65%),
@@ -22,29 +27,6 @@ export const GARAGE_STYLES = `
 }
 .garage__stage:active { cursor: grabbing; }
 .garage__stage canvas { display: block; }
-.garage__nav {
-  position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  background: rgba(12, 15, 19, 0.72);
-  color: #fff;
-  font-size: 24px;
-  line-height: 1;
-  font-weight: 700;
-  cursor: pointer;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  -webkit-tap-highlight-color: transparent;
-}
-.garage__nav:hover { background: rgba(255, 107, 53, 0.85); }
-.garage__nav--prev { left: 10px; }
-.garage__nav--next { right: 10px; }
 .garage__hint {
   position: absolute;
   right: 12px;
@@ -58,20 +40,29 @@ export const GARAGE_STYLES = `
 .garage__info {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
+  flex: 0 0 auto;
+  min-width: 0;
 }
 .garage__title-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
 }
 .garage__name {
   margin: 0;
-  font-size: 20px;
+  font-size: clamp(14px, 2.4vmin, 20px);
   font-weight: 800;
   letter-spacing: 0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
 }
 .garage__badge {
+  flex: 0 0 auto;
   font-size: 10px;
   font-weight: 800;
   letter-spacing: 0.08em;
@@ -83,18 +74,31 @@ export const GARAGE_STYLES = `
 }
 .garage__meta {
   margin: 0;
-  font-size: 12px;
+  font-size: 11px;
   color: #9fb0c2;
-  line-height: 1.5;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
+/* Single-line, horizontally scrollable paint strip: the swatches stay on the
+   first screen no matter how many colours a car has. */
 .garage__swatches {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 8px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 2px 2px 4px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x;
 }
+.garage__swatches::-webkit-scrollbar { display: none; }
 .garage__swatch {
-  width: 30px;
-  height: 30px;
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
   padding: 0;
   border-radius: 50%;
   border: 2px solid rgba(255, 255, 255, 0.3);
@@ -107,13 +111,40 @@ export const GARAGE_STYLES = `
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35);
   transform: scale(1.1);
 }
+/* --- sticky action bar --------------------------------------------------- */
+.garage__bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  margin-top: auto;
+  padding: 8px 0 2px;
+  background: linear-gradient(0deg, #0d1116 72%, rgba(13, 17, 22, 0));
+}
+.garage__nav {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(12, 15, 19, 0.72);
+  color: #fff;
+  font-size: 22px;
+  line-height: 1;
+  font-weight: 700;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.garage__nav:hover { background: rgba(255, 107, 53, 0.85); }
 .garage__select {
-  align-self: flex-start;
-  margin-top: 4px;
-  min-width: 150px;
-  min-height: 46px;
-  padding: 12px 22px;
-  border-radius: 13px;
+  flex: 0 0 auto;
+  min-width: 84px;
+  min-height: 44px;
+  padding: 10px 18px;
+  border-radius: 12px;
   border: none;
   background: linear-gradient(180deg, #ff7d47, #e8551c);
   color: #fff;
@@ -129,10 +160,14 @@ export const GARAGE_STYLES = `
   border: 1px solid rgba(46, 204, 113, 0.45);
   cursor: default;
 }
+@media (max-height: 400px) {
+  .garage { gap: 6px; }
+  .garage__stage { min-height: 56px; }
+  .garage__meta { display: none; }
+  .garage__swatch { width: 28px; height: 28px; }
+  .garage__nav { width: 40px; height: 40px; }
+}
 @media (max-width: 520px) {
-  .garage__stage { aspect-ratio: 4 / 3; max-height: 34dvh; }
-  .garage__nav { width: 40px; height: 40px; font-size: 20px; }
-  .garage__name { font-size: 17px; }
-  .garage__swatch { width: 26px; height: 26px; }
+  .garage__name { font-size: 15px; }
 }
 `;

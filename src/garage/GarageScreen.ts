@@ -57,10 +57,34 @@ export class GarageScreen {
     const root = document.createElement('div');
     root.className = 'garage';
 
-    // --- stage (3D preview + carousel arrows) -----------------------------
+    // --- stage (3D preview) -----------------------------------------------
+    // The carousel arrows live in the sticky action bar below (task 3), so the
+    // preview keeps the whole remaining height on short screens.
     const stage = document.createElement('div');
     stage.className = 'garage__stage';
     stage.setAttribute('data-garage-stage', '');
+
+    const hint = document.createElement('span');
+    hint.className = 'garage__hint';
+    hint.textContent = 'sürükle: döndür';
+
+    stage.appendChild(hint);
+
+    // --- info (meta + paint) ----------------------------------------------
+    const info = document.createElement('div');
+    info.className = 'garage__info';
+
+    const meta = document.createElement('p');
+    meta.className = 'garage__meta';
+
+    const swatches = document.createElement('div');
+    swatches.className = 'garage__swatches';
+    swatches.setAttribute('role', 'group');
+    swatches.setAttribute('aria-label', 'Renk');
+
+    // --- sticky action bar: prev, SEÇ, next, name --------------------------
+    const bar = document.createElement('div');
+    bar.className = 'garage__bar';
 
     const prev = document.createElement('button');
     prev.type = 'button';
@@ -69,24 +93,17 @@ export class GarageScreen {
     prev.textContent = '‹';
     prev.addEventListener('click', () => this.step(-1));
 
+    const select = document.createElement('button');
+    select.type = 'button';
+    select.className = 'garage__select';
+    select.addEventListener('click', () => this.commit());
+
     const next = document.createElement('button');
     next.type = 'button';
     next.className = 'garage__nav garage__nav--next';
     next.setAttribute('aria-label', 'Sonraki araç');
     next.textContent = '›';
     next.addEventListener('click', () => this.step(1));
-
-    const hint = document.createElement('span');
-    hint.className = 'garage__hint';
-    hint.textContent = 'sürükle: döndür';
-
-    stage.appendChild(prev);
-    stage.appendChild(next);
-    stage.appendChild(hint);
-
-    // --- info --------------------------------------------------------------
-    const info = document.createElement('div');
-    info.className = 'garage__info';
 
     const titleRow = document.createElement('div');
     titleRow.className = 'garage__title-row';
@@ -98,26 +115,17 @@ export class GarageScreen {
     titleRow.appendChild(name);
     titleRow.appendChild(badge);
 
-    const meta = document.createElement('p');
-    meta.className = 'garage__meta';
+    bar.appendChild(prev);
+    bar.appendChild(select);
+    bar.appendChild(next);
+    bar.appendChild(titleRow);
 
-    const swatches = document.createElement('div');
-    swatches.className = 'garage__swatches';
-    swatches.setAttribute('role', 'group');
-    swatches.setAttribute('aria-label', 'Renk');
-
-    const select = document.createElement('button');
-    select.type = 'button';
-    select.className = 'garage__select';
-    select.addEventListener('click', () => this.commit());
-
-    info.appendChild(titleRow);
     info.appendChild(meta);
     info.appendChild(swatches);
-    info.appendChild(select);
 
     root.appendChild(stage);
     root.appendChild(info);
+    root.appendChild(bar);
     this.options.container.appendChild(root);
 
     this.root = root;

@@ -250,6 +250,9 @@ export class GameMenu {
     const tabChanged = this.renderedTab !== this.tab;
     this.renderedTab = this.tab;
     this.bodyEl.textContent = '';
+    // Garage fills the viewport area (preview grows, action bar pinned); other
+    // tabs scroll normally.
+    this.bodyEl.classList.toggle('park-menu__body--fill', this.tab === 'garage');
     this.titleEl.textContent =
       this.tab === 'levels' ? 'Bölüm Seç' : this.tab === 'garage' ? 'Garaj' : 'Ayarlar';
 
@@ -322,6 +325,7 @@ export class GameMenu {
 
   private renderGarage(): void {
     const host = document.createElement('div');
+    host.className = 'garage-host';
     this.bodyEl.appendChild(host);
     if (!this.garage) {
       this.garage = new GarageScreen({
@@ -421,7 +425,12 @@ export class GameMenu {
         this.renderBody();
       });
     });
-    list.appendChild(reset);
+    // Task 3: pinned to the bottom of the scroll area so the reset action is
+    // always one tap away, even on 360px-tall screens.
+    const resetBar = document.createElement('div');
+    resetBar.className = 'park-settings__bar';
+    resetBar.appendChild(reset);
+    list.appendChild(resetBar);
 
     this.bodyEl.appendChild(list);
 

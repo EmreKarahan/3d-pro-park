@@ -74,6 +74,10 @@ export const MENU_STYLES = `
 
 .park-menu__panel {
   width: min(940px, 100%);
+  /* Definite height (not just a max) so the flex children can fill it: the
+     garage tab needs the body to have a resolved height for the preview to
+     take the remaining space (task 3). */
+  height: min(940px, 100%);
   max-height: calc(100dvh - 24px);
   display: flex;
   flex-direction: column;
@@ -166,6 +170,35 @@ export const MENU_STYLES = `
   border-radius: 8px;
 }
 
+/* Garage tab (task 3): the body stops scrolling and the preview fills it, so
+   the sticky action bar with SEÇ is always on screen. */
+.park-menu__body--fill {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden;
+  padding-bottom: 12px;
+}
+.park-menu__body--fill > .garage-host {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.park-menu__body--fill > .garage-host > .garage { flex: 1 1 0; min-height: 0; }
+.park-menu__body--fill > .park-hint { display: none; }
+
+/* Settings reset pinned to the bottom of the scroll area (task 3). */
+.park-settings__bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  padding: 8px 0 0;
+  margin-top: 2px;
+  background: linear-gradient(0deg, #0d1116 70%, rgba(13, 17, 22, 0));
+}
+
 /* --- level grid ---------------------------------------------------------- */
 .park-levels {
   display: grid;
@@ -201,7 +234,22 @@ export const MENU_STYLES = `
 .park-level__stars--empty { color: rgba(255, 255, 255, 0.22); }
 .park-level__lock { font-size: 12px; opacity: 0.7; }
 
-/* Settings ---------------------------------------------------------------- */
+/* Compact chrome on very short landscape screens (task 3): every pixel saved
+   here goes straight to the garage preview. */
+@media (max-height: 430px) {
+  .park-menu { padding-top: calc(var(--sai-top) + 6px); padding-bottom: calc(var(--sai-bottom) + 6px); }
+  .park-menu__panel { border-radius: 14px; max-height: calc(100dvh - 12px); }
+  .park-menu__head { padding: 7px 14px; }
+  .park-menu__title { font-size: 15px; }
+  .park-menu__close { width: 40px; height: 40px; }
+  .park-menu__tabs { padding: 6px 12px 0; gap: 5px; }
+  .park-tab { padding: 7px 12px; min-height: 44px; }
+  .park-menu__body { padding: 10px 14px 12px; max-height: none; }
+  .park-menu__body--fill { gap: 6px; padding-bottom: 8px; }
+  .garage { gap: 5px; }
+  .garage__bar { padding: 5px 0 0; }
+}
+
 .park-setting--slider { align-items: center; }
 .park-slider {
   display: flex;
