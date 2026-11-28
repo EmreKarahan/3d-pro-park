@@ -62,6 +62,45 @@ export function checkOBBCollision(cornersA: Vec2[], cornersB: Vec2[]): boolean {
   return true;
 }
 
+/**
+ * SAT overlap (MTV) depth of two convex quads along the least-penetrating axis.
+ * Returns 0 when they are separated or merely touching. Used by the debug
+ * freeze overlay to show HOW DEEP a collision really is (ghost hits show ~0).
+ */
+export function getOBBOverlapDepth(cornersA: Vec2[], cornersB: Vec2[]): number {
+  let depth = Infinity;
+  for (const polygon of [cornersA, cornersB]) {
+    for (let i = 0; i < polygon.length; i += 1) {
+      const p1 = polygon[i] as Vec2;
+      const p2 = polygon[(i + 1) % polygon.length] as Vec2;
+      const normalX = p2.y - p1.y;
+      const normalY = p1.x - p2.x;
+      const length = Math.hypot(normalX, normalY);
+      if (length === 0) continue;
+      const ax = normalX / length;
+      const ay = normalY / length;
+      let minA = Infinity;
+      let maxA = -Infinity;
+      let minB = Infinity;
+      let maxB = -Infinity;
+      for (const p of cornersA) {
+        const t = ax * p.x + ay * p.y;
+        if (t < minA) minA = t;
+        if (t > maxA) maxA = t;
+      }
+      for (const p of cornersB) {
+        const t = ax * p.x + ay * p.y;
+        if (t < minB) minB = t;
+        if (t > maxB) maxB = t;
+      }
+      const overlap = Math.min(maxA, maxB) - Math.max(minA, minB);
+      if (overlap <= 0) return 0;
+      if (overlap < depth) depth = overlap;
+    }
+  }
+  return depth === Infinity ? 0 : depth;
+}
+
 /** Circle vs oriented box (circle in box-local space, clamped closest point). */
 export function checkCircleOBBCollision(
   circle: { x: number; y: number; r: number },

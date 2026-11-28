@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { vehicleRegistry } from '../garage/VehicleRegistry';
+import { CAR_2D_LENGTH, CAR_2D_WIDTH, SCALE_3D } from '../content/street/streetConstants';
 
 /**
  * Car mesh factory for the 2D road levels.
@@ -37,8 +38,11 @@ export const ROAD_CAR_BODY_MESHES: Readonly<Record<string, string>> = Object.fro
 
 const DEFAULT_MODEL: RoadCarModelId = ROAD_CAR_MODELS[0] ?? 'compact';
 
-const CAR_LENGTH = 7.8; // 78 * 0.1
-const CAR_WIDTH = 3.8; // 38 * 0.1
+// Single source of truth: every GLB is normalised to EXACTLY the 2D car body
+// footprint from streetConstants, so the painted mesh and the collision box
+// (body minus the margins above) can never drift apart.
+const CAR_LENGTH = CAR_2D_LENGTH * SCALE_3D; // 7.8
+const CAR_WIDTH = CAR_2D_WIDTH * SCALE_3D; // 3.8
 const MIN_HEIGHT = 1.4;
 const MAX_HEIGHT = 2.8;
 

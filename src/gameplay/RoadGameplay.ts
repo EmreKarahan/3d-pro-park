@@ -10,7 +10,9 @@ import {
   checkCircleOBBCollision,
   checkOBBCollision,
   getCorners,
+  getOBBOverlapDepth,
 } from '../content/roads/geometry2d';
+import { CAR_2D_TOUCH_IMPACT_SPEED, COLLISION_GRAZE_DEPTH } from '../content/street/streetConstants';
 import type { StreetMover } from '../content/street/streetLevel';
 import type { GameInputState } from '../input/types';
 
@@ -49,6 +51,28 @@ export interface RoadGameplayOptions {
   onDriveState?(speed01: number, braking: boolean): void;
   /** A crash was detected (audio). */
   onCrash?(): void;
+  /**
+   * Debug mode (`?debug=1`): collisions do NOT end the level. Instead the
+   * simulation freezes on the exact contact pose and `onCollisionFreeze` gets
+   * full forensics (which collider, both boxes, SAT penetration depth).
+   */
+  debugFreeze?: boolean;
+  onCollisionFreeze?(diag: CollisionDebug): void;
+}
+
+/** One frozen collision: every number needed to prove/disprove a ghost hit. */
+export interface CollisionDebug {
+  kind: 'wall' | 'parked' | 'mover' | 'cone';
+  index: number;
+  detail: string;
+  /** SAT MTV overlap depth in 2D units (ghost hits are ~0–2). */
+  penetration: number;
+  /** Player collider box (centre + full size). */
+  car: { x: number; y: number; angle: number; w: number; h: number };
+  /** Hit collider box (centre + full size; cones as 2r squares). */
+  box: { x: number; y: number; angle: number; w: number; h: number };
+  /** Seconds since level start. */
+  elapsed: number;
 }
 
 const REQUIRED_PARK_TIME = 1.4;
@@ -78,6 +102,10 @@ export class RoadGameplay {
   private collisions = 0;
   private failed = false;
   private completed = false;
+  private frozen = false;
+  private lastCollisionDebug: CollisionDebug | null = null;
+  private lastGrazeLog = -10;
+  private lastGrazeInfo: { detail: string; depth: number; elapsed: number } | null = null;
   private elapsedSeconds = 0;
   private parkingTimer = 0;
   private lastProgress = 0;
@@ -104,6 +132,29 @@ export class RoadGameplay {
     return this.failed;
   }
 
+  /** True after a debug-mode collision froze the simulation. */
+  get isFrozen(): boolean {
+    return this.frozen;
+  }
+
+  /** True once the park has been held long enough to win. */
+  get isCompleted(): boolean {
+    return this.completed;
+  }
+
+  /** Forensics of the frozen collision (debug mode only). */
+  get collisionDebug(): CollisionDebug | null {
+    return this.lastCollisionDebug;
+  }
+
+  /**
+   * Most recent non-fatal graze (penetration < COLLISION_GRAZE_DEPTH), or the
+   * last one seen before a crash. Debug robots use it to "feel" a touch.
+   */
+  get lastGraze(): { detail: string; depth: number; elapsed: number } | null {
+    return this.lastGrazeInfo;
+  }
+
   get collisionCount(): number {
     return this.collisions;
   }
@@ -114,7 +165,7 @@ export class RoadGameplay {
   }
 
   update(dt: number, input: GameInputState): void {
-    if (!(dt > 0) || this.completed) return;
+    if (!(dt > 0) || this.completed || this.frozen) return;
     const car = this.state;
 
     this.elapsedSeconds += dt;
@@ -186,6 +237,8 @@ export class RoadGameplay {
     const dirX = Math.cos(car.angle);
     const dirY = Math.sin(car.angle);
     for (let i = 0; i < substeps; i += 1) {
+      const prevX = car.x;
+      const prevY = car.y;
       car.x += dirX * stepDistance;
       car.y += dirY * stepDistance;
       // The run is over: stop integrating/scanning (avoids contact spam and a
@@ -193,10 +246,43 @@ export class RoadGameplay {
       if (this.failed) break;
       if (this.grace > 0) continue;
       const hit = this.detectCollision();
-      if (hit) {
-        this.handleCollision(hit.kind, hit.detail);
+      if (!hit) continue;
+      const penetration = getOBBOverlapDepth(
+        getCorners(car.x, car.y, CAR_COLLIDER_LENGTH, CAR_COLLIDER_WIDTH, car.angle),
+        getCorners(hit.box.x, hit.box.y, hit.box.w, hit.box.h, hit.box.angle),
+      );
+      const info = { index: hit.index, penetration, box: hit.box };
+
+      // Debug forensics: freeze on the FIRST contact, whatever its depth.
+      if (this.options.debugFreeze) {
+        this.handleCollision(hit.kind, hit.detail, info);
         break;
       }
+
+      // Movers & cones keep the classic rule (any overlap fails the run):
+      // traffic must stay lethal and cones are meant to be cleared around.
+      if (hit.kind === 'mover' || hit.kind === 'cone' || penetration >= COLLISION_GRAZE_DEPTH) {
+        this.handleCollision(hit.kind, hit.detail, info);
+        break;
+      }
+
+      // WALL / PARKED touch: the car STOPS at the contact pose instead of
+      // sinking in (sub-step rejection keeps box penetration at ~0, so the
+      // painted bodies always keep their >= 2-unit visual gap). It only
+      // counts as a crash when the car ARRIVES at speed - see
+      // CAR_2D_TOUCH_IMPACT_SPEED. Reverse speed caps at 0.95 < 1.0, so a
+      // reverse-park touch can NEVER restart the level: this is the exact
+      // "Hiçbir şeye değmediğim halde ÇARPTIN" case, now impossible.
+      const impactSpeed = Math.abs(car.speed); // speed at the start of the step
+      car.x = prevX;
+      car.y = prevY;
+      car.speed = 0;
+      if (impactSpeed >= CAR_2D_TOUCH_IMPACT_SPEED) {
+        this.handleCollision(hit.kind, `${hit.detail} @impact`, info);
+      } else {
+        this.registerGraze(hit.detail, penetration);
+      }
+      break;
     }
 
     // --- movers -------------------------------------------------------------
@@ -229,7 +315,12 @@ export class RoadGameplay {
     }
   }
 
-  private detectCollision(): { kind: 'wall' | 'parked' | 'mover' | 'cone'; detail: string } | null {
+  private detectCollision(): {
+    kind: 'wall' | 'parked' | 'mover' | 'cone';
+    index: number;
+    detail: string;
+    box: { x: number; y: number; w: number; h: number; angle: number };
+  } | null {
     const car = this.state;
     const corners = getCorners(car.x, car.y, CAR_COLLIDER_LENGTH, CAR_COLLIDER_WIDTH, car.angle);
 
@@ -240,7 +331,12 @@ export class RoadGameplay {
       // Walls are TOP-LEFT + size: convert to center before getCorners.
       const wallCorners = getCorners(w.x + w.w / 2, w.y + w.h / 2, w.w, w.h, 0);
       if (checkOBBCollision(corners, wallCorners)) {
-        return { kind: 'wall', detail: `wall#${i} rect(${w.x},${w.y},${w.w},${w.h})` };
+        return {
+          kind: 'wall',
+          index: i,
+          detail: `wall#${i} rect(${w.x},${w.y},${w.w},${w.h})`,
+          box: { x: w.x + w.w / 2, y: w.y + w.h / 2, w: w.w, h: w.h, angle: 0 },
+        };
       }
     }
 
@@ -250,7 +346,12 @@ export class RoadGameplay {
       if (!p) continue;
       const pCorners = getCorners(p.x, p.y, p.w - 2, p.h - 2, p.angle);
       if (checkOBBCollision(corners, pCorners)) {
-        return { kind: 'parked', detail: `parked#${i} at(${Math.round(p.x)},${Math.round(p.y)})` };
+        return {
+          kind: 'parked',
+          index: i,
+          detail: `parked#${i} at(${Math.round(p.x)},${Math.round(p.y)})`,
+          box: { x: p.x, y: p.y, w: p.w - 2, h: p.h - 2, angle: p.angle },
+        };
       }
     }
 
@@ -259,7 +360,12 @@ export class RoadGameplay {
       if (!m) continue;
       const mCorners = getCorners(m.x, m.y, m.w - 2, m.h - 2, m.angle);
       if (checkOBBCollision(corners, mCorners)) {
-        return { kind: 'mover', detail: `mover#${i} at(${Math.round(m.x)},${Math.round(m.y)})` };
+        return {
+          kind: 'mover',
+          index: i,
+          detail: `mover#${i} at(${Math.round(m.x)},${Math.round(m.y)})`,
+          box: { x: m.x, y: m.y, w: m.w - 2, h: m.h - 2, angle: m.angle },
+        };
       }
     }
 
@@ -277,14 +383,55 @@ export class RoadGameplay {
           car.angle,
         )
       ) {
-        return { kind: 'cone', detail: `cone#${i} at(${Math.round(c.x)},${Math.round(c.y)})` };
+        // Represent the circle as a 2r square for the debug overlay (approximate).
+        return {
+          kind: 'cone',
+          index: i,
+          detail: `cone#${i} at(${Math.round(c.x)},${Math.round(c.y)})`,
+          box: { x: c.x, y: c.y, w: (c.r ?? 10) * 2, h: (c.r ?? 10) * 2, angle: 0 },
+        };
       }
     }
 
     return null;
   }
 
-  private handleCollision(kind: 'wall' | 'parked' | 'mover' | 'cone', detail: string): void {
+  /**
+   * Process a REAL crash (fatal): log forensics, stop the run, fire events.
+   * In debug freeze mode nothing restarts - the sim freezes on the contact
+   * pose with full forensics instead. Shallow touches never reach here; they
+   * are handled as stop-at-contact grazes in update() (registerGraze).
+   */
+  private handleCollision(
+    kind: 'wall' | 'parked' | 'mover' | 'cone',
+    detail: string,
+    hit?: { index: number; penetration: number; box: { x: number; y: number; w: number; h: number; angle: number } },
+  ): void {
+    // --- debug freeze: full forensics, no restart, simulation stops --------
+    if (this.options.debugFreeze && hit && !this.frozen) {
+      this.frozen = true;
+      const car = this.state;
+      const diag: CollisionDebug = {
+        kind,
+        index: hit.index,
+        detail,
+        penetration: Math.round(hit.penetration * 100) / 100,
+        car: {
+          x: +car.x.toFixed(1),
+          y: +car.y.toFixed(1),
+          angle: +car.angle.toFixed(3),
+          w: CAR_COLLIDER_LENGTH,
+          h: CAR_COLLIDER_WIDTH,
+        },
+        box: hit.box,
+        elapsed: Math.round(this.elapsedSeconds * 100) / 100,
+      };
+      this.lastCollisionDebug = diag;
+      console.warn(`[road][freeze] ${JSON.stringify(diag)}`);
+      this.options.onCollisionFreeze?.(diag);
+      return;
+    }
+
     this.collisions += 1;
     this.state.speed = 0;
     // Full diagnostic: what was hit + exactly where the car is (2D units).
@@ -297,6 +444,17 @@ export class RoadGameplay {
       this.options.onCrash?.();
       this.options.onCollision(kind, detail);
     }
+  }
+
+  /**
+   * A shallow wall/parked touch: the car has already been stopped at the
+   * contact pose by update(); this only records forensics + a throttled log.
+   */
+  private registerGraze(detail: string, depth: number): void {
+    this.lastGrazeInfo = { detail, depth: Math.round(depth * 100) / 100, elapsed: this.elapsedSeconds };
+    if (this.elapsedSeconds - this.lastGrazeLog < 2) return;
+    this.lastGrazeLog = this.elapsedSeconds;
+    console.info(`[road] touch ${detail} depth=${depth.toFixed(2)} (car stopped, not a crash)`);
   }
 
   private updateObjective(dt: number): void {

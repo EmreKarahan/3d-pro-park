@@ -50,7 +50,7 @@ import {
 } from '../rendering/RoadCarFactory';
 import { buildRoadEnvironment } from '../rendering/RoadEnvironment';
 import { RoadCameraRig } from '../rendering/RoadCameraRig';
-import { RoadGameplay } from '../gameplay/RoadGameplay';
+import { RoadGameplay, type CollisionDebug } from '../gameplay/RoadGameplay';
 import { roadLevelFromId, to3DX, to3DZ } from '../content/roads/levels';
 import { vehicleRegistry } from '../garage/VehicleRegistry';
 import type { StreetLevel } from '../content/street/streetLevel';
@@ -669,9 +669,9 @@ export class GameEngine {
     if (debug) {
       // Walls: top-left rects -> center for the box.
       for (const w of level.walls) addDebugBox(w.w, w.h, w.x + w.w / 2, w.y + w.h / 2);
-      // Parked cars: 74x34 collision body (NOT the model bounding box).
+      // Parked cars: collider = visible footprint minus 1 unit per side (76x36).
       for (const p of level.parkedCars) addDebugBox(p.w - 2, p.h - 2, p.x, p.y, p.angle);
-      // Movers: same 74x34 body.
+      // Movers: same footprint as parked cars.
       for (const m of level.movers) addDebugBox(m.w - 2, m.h - 2, m.x, m.y, m.angle);
       // Cones: collision circles.
       for (const c of level.cones) {
@@ -688,6 +688,61 @@ export class GameEngine {
     const environment = buildRoadEnvironment(shadows);
     const cameraRig = new RoadCameraRig({ camera: this.camera, target: player.root, walls: level.walls });
 
+    // --- debug freeze forensics (only with ?debug=1) -----------------------
+    // On collision the level does NOT restart: the simulation freezes and the
+    // player box (blue) + the hit collider box (yellow) are drawn on top of
+    // the red static overlay. Console gets `[road][freeze] {json}`.
+    const freezeHighlight = debug
+      ? {
+          player: null as THREE.Mesh | null,
+          hit: null as THREE.Mesh | null,
+          playerMaterial: new THREE.MeshBasicMaterial({
+            color: 0x2f7bff,
+            transparent: true,
+            opacity: 0.6,
+            depthWrite: false,
+          }),
+          hitMaterial: new THREE.MeshBasicMaterial({
+            color: 0xffee00,
+            transparent: true,
+            opacity: 0.75,
+            depthWrite: false,
+          }),
+        }
+      : null;
+    const showFreezeBoxes = (diag: CollisionDebug): void => {
+      if (!freezeHighlight) return;
+      const make = (
+        material: THREE.Material,
+        box: { x: number; y: number; w: number; h: number; angle: number },
+        y: number,
+      ): THREE.Mesh => {
+        const geo = new THREE.BoxGeometry(box.w * 0.1, 0.8, box.h * 0.1);
+        debugGeometries.push(geo);
+        const mesh = new THREE.Mesh(geo, material);
+        mesh.position.set(to3DX(box.x), y, to3DZ(box.y));
+        mesh.rotation.y = -box.angle;
+        root.add(mesh);
+        return mesh;
+      };
+      freezeHighlight.player = make(freezeHighlight.playerMaterial, diag.car, 0.45);
+      freezeHighlight.hit = make(freezeHighlight.hitMaterial, diag.box, 0.55);
+    };
+
+    let sessionRef: RoadGameplay | null = null;
+    if (debug && typeof window !== 'undefined') {
+      const hookWindow = window as unknown as Record<string, any>;
+      const prevBuild = hookWindow['__roadDebug']?.build ?? 0;
+      hookWindow['__roadDebug'] = {
+        build: prevBuild + 1,
+        get session(): RoadGameplay | null {
+          return sessionRef;
+        },
+        level,
+        freeze: null as CollisionDebug | null,
+      };
+    }
+
     const session = new RoadGameplay({
       level,
       carMesh: player.root,
@@ -697,6 +752,19 @@ export class GameEngine {
       carWheels: player.wheels,
       onDriveState: (speed01, braking) => this.events.emit('drive:state', { speed01, braking }),
       onCrash: () => this.events.emit('drive:crash', {}),
+      // Freeze forensics only for the explicit freeze modes; `debug=colliders`
+      // runs the REAL game rules (grazes are grazes) with just the overlay on.
+      debugFreeze:
+        debug &&
+        params !== null &&
+        (params.get('debug') === '1' || params.get('debug') === 'true' || params.get('debugRoad') === '1'),
+      onCollisionFreeze: (diag) => {
+        showFreezeBoxes(diag);
+        if (typeof window !== 'undefined') {
+          const hook = (window as unknown as Record<string, any>)['__roadDebug'];
+          if (hook) hook.freeze = diag;
+        }
+      },
       onCollision: (kind, detail) => {
         const tag = kind === 'wall' ? 'barrier' : kind === 'cone' ? 'cone' : 'vehicle';
         this.events.emit('vehicle:collision', { colliderId: detail, tag, penetration: 0 });
@@ -720,6 +788,7 @@ export class GameEngine {
         this.events.emit('road:parking', { levelId, progress, inside });
       },
     });
+    sessionRef = session;
 
     const released: string[] = [];
     const levelContent: LevelContent = {

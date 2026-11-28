@@ -34,12 +34,34 @@ export function to3DAngle(angle2d: number): number {
   return -angle2d;
 }
 
-/** Reference car body (2D units). */
+/** Reference car body (2D units). The GLB models are scale-normalised to
+ *  exactly this footprint in `RoadCarFactory` (single source of truth). */
 export const CAR_2D_LENGTH = 78;
 export const CAR_2D_WIDTH = 38;
-/** Collision body: slightly smaller than the visible car (2D units). */
-export const CAR_2D_COLLISION_LENGTH = 74;
-export const CAR_2D_COLLISION_WIDTH = 34;
+/** Collision body: visible footprint MINUS 2 units of margin on every side,
+ *  so the player box always stays strictly inside the painted body. */
+export const CAR_2D_COLLISION_LENGTH = CAR_2D_LENGTH - 4; // 74
+export const CAR_2D_COLLISION_WIDTH = CAR_2D_WIDTH - 4; // 34
+/**
+ * A contact whose SAT penetration is below this depth is a GRAZE ("sürtme"),
+ * not a crash. Proof (Level 37 robot, all 6 models, debug-freeze): the normal
+ * reverse-park line touches the slot neighbour corner-to-corner with a
+ * penetration of only 0.01-0.17 units (~1-2 cm) while the visible cars still
+ * show a clear gap.
+ */
+export const COLLISION_GRAZE_DEPTH = 1.5;
+/**
+ * Touch vs crash. On a shallow wall/parked contact the car is STOPPED at the
+ * contact pose (sub-step is rejected, speed zeroed) instead of failing. The
+ * level only fails when the car ARRIVES at the contact with a committed
+ * impact at or above this speed (2D units per fixed step). Max reverse is
+ * 0.95, so any reverse-park touch - even floor-it reverse - only stalls; a
+ * forward ram at >= 65% of top speed still crashes. This is what kills the
+ * "Hiçbir şeye değmediğim halde ÇARPTIN" restart: with the sub-step rejected,
+ * the box can never deepen into a parked car, and the painted bodies keep a
+ * visible >= 2-unit gap at every stall.
+ */
+export const CAR_2D_TOUCH_IMPACT_SPEED = 1.0;
 /** Cone radius used when the level data omits `r`. */
 export const CONE_2D_RADIUS = 10;
 
