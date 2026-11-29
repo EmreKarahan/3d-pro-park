@@ -73,6 +73,16 @@ export class RoadCameraRig {
     return ROAD_CAMERA_MODES[this.modeIndex]?.name ?? '';
   }
 
+  /** 0-based active camera mode (debug/verification). */
+  get mode(): number {
+    return this.modeIndex;
+  }
+
+  /** The perspective camera this rig drives (debug/verification). */
+  get cameraObject(): THREE.PerspectiveCamera {
+    return this.camera;
+  }
+
   cycle(): string {
     this.modeIndex = (this.modeIndex + 1) % ROAD_CAMERA_MODES.length;
     this.yawOffset = 0;
@@ -106,6 +116,12 @@ export class RoadCameraRig {
     const fx = Math.cos(angle);
     const fz = Math.sin(angle);
 
+    // Task 6: 4:3 tablets (aspect < 1.6) have much less horizontal FOV than a
+    // phone, so the same camera distance pushes the car/target off the sides.
+    // Pull back progressively; phones (>= 1.6) keep their exact framing.
+    const aspect = this.camera.aspect;
+    const tabletPull = aspect < 1.6 ? Math.min(1.45, 1 + (1.6 - aspect) * 1.32) : 1;
+
     let posLerp = 0.12;
     let lookLerp = 0.16;
 
@@ -113,9 +129,10 @@ export class RoadCameraRig {
       // Portrait phones have a narrow horizontal FOV, so pull back to keep the
       // whole car (7.8 units long) framed the same way as on desktop.
       const portrait = this.camera.aspect < 1 ? Math.min(1.9, 1 / Math.max(0.5, this.camera.aspect)) : 1;
+      const pull = Math.max(portrait, tabletPull);
       const followAngle = angle + this.yawOffset;
-      const height = (14 + this.pitchOffset * 18) * portrait;
-      const distance = 24 * portrait;
+      const height = (14 + this.pitchOffset * 18) * pull;
+      const distance = 24 * pull;
       this.desiredPos.set(
         carX - Math.cos(followAngle) * distance,
         height,
@@ -134,13 +151,18 @@ export class RoadCameraRig {
       lookLerp = 0.1;
     } else if (this.modeIndex === 2) {
       const portrait = this.camera.aspect < 1 ? Math.min(1.6, 1 / Math.max(0.55, this.camera.aspect)) : 1;
-      this.desiredPos.set(carX - fx * 6.5 * portrait, 46 * portrait, carZ - fz * 6.5 * portrait);
+      const pull = Math.max(portrait, tabletPull);
+      this.desiredPos.set(carX - fx * 6.5 * pull, 46 * pull, carZ - fz * 6.5 * pull);
       this.desiredLook.set(carX + fx * 2.5, 0, carZ + fz * 2.5);
       posLerp = 0.14;
       lookLerp = 0.18;
     } else {
       const a = this.yawOffset;
-      this.desiredPos.set(carX + Math.sin(a) * 19, 44, carZ + Math.cos(a) * 19);
+      this.desiredPos.set(
+        carX + Math.sin(a) * 19 * tabletPull,
+        44 * tabletPull,
+        carZ + Math.cos(a) * 19 * tabletPull,
+      );
       this.desiredLook.set(carX, 0, carZ);
     }
 

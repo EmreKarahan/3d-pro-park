@@ -740,6 +740,12 @@ export class GameEngine {
         get session(): RoadGameplay | null {
           return sessionRef;
         },
+        get camera() {
+          return cameraRig.cameraObject;
+        },
+        get cameraMode(): number {
+          return cameraRig.mode;
+        },
         level,
         freeze: null as CollisionDebug | null,
       };
