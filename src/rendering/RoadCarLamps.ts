@@ -363,6 +363,44 @@ export function collectInwardFacesInLampRegions(
   );
 }
 
+/**
+ * Texture of the ORIGINAL (unpainted) palette, cached per image.
+ *
+ * The lamp-face twin must sample this, not the player's repainted palette:
+ * its lens/trim triangles sit outside the protected lamp swatches, so with the
+ * repainted map they would show the player's paint colour (a purple lens).
+ */
+let unpaintedPalette: { image: CanvasImageSource; texture: THREE.Texture } | null = null;
+export function getUnpaintedPaletteTexture(
+  image: CanvasImageSource & { width: number; height: number },
+): THREE.Texture | null {
+  if (typeof document === 'undefined') return null;
+  if (unpaintedPalette && unpaintedPalette.image === image) return unpaintedPalette.texture;
+  const canvas = document.createElement('canvas');
+  canvas.width = image.width;
+  canvas.height = image.height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(image, 0, 0);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.flipY = false; // glTF UVs are top-left origin
+  texture.magFilter = THREE.NearestFilter;
+  texture.minFilter = THREE.NearestFilter;
+  texture.generateMipmaps = false;
+  texture.needsUpdate = true;
+  unpaintedPalette?.texture.dispose();
+  unpaintedPalette = { image, texture };
+  return texture;
+}
+
+/** Releases the cached unpainted palette (level dispose). */
+export function disposeUnpaintedPaletteTexture(): void {
+  unpaintedPalette?.texture.dispose();
+  unpaintedPalette = null;
+}
+
 /** Lamp material per colour, as the car shows it with the lamps OFF. */
 function lampPanelMaterial(kind: LampKind): THREE.MeshStandardMaterial {
   const colour = kind === 'white' ? 0xf2ecd8 : kind === 'red' ? 0x7d1a14 : 0xd0821f;
@@ -390,6 +428,470 @@ export interface LampSymmetryReport {
   mirrored: LampTriangle[];
   /** Corners whose authored fragments were replaced, e.g. "front-red-left". */
   repairedCorners: string[];
+}
+
+// --- overlay lamp selection: clustering + size filter -----------------------
+//
+// A lamp is a SMALL, laterally-offset element. Several models paint large
+// surfaces with the same palette swatch as a lamp (FREE_TRUCK_01's cargo box
+// doors are cream, FREE_PICKUP_TARP_01's tarp is red), so "samples a lamp
+// swatch" alone is not enough: those surfaces used to light up as one huge
+// reverse/brake lamp. Overlay lamps are therefore chosen from CONNECTED
+// components that also pass size, depth and symmetry tests.
+
+/** A lamp cluster may be at most this share of the car's width. */
+export const LAMP_CLUSTER_MAX_WIDTH_RATIO = 0.22;
+/** ... and at most this share of the car's height. */
+export const LAMP_CLUSTER_MAX_HEIGHT_RATIO = 0.18;
+/** ... and must sit at least this far toward the nose/tail (share of half length). */
+export const LAMP_CLUSTER_MIN_DEPTH_RATIO = 0.55;
+/** Overlay area budget: at most this share of the rear face. */
+export const LAMP_OVERLAY_AREA_BUDGET = 0.06;
+/** Rounded fallback panel size (share of car width / height). */
+export const LAMP_FALLBACK_WIDTH_RATIO = 0.11;
+export const LAMP_FALLBACK_HEIGHT_RATIO = 0.055;
+
+/** A connected group of lamp-coloured triangles (one visual lamp element). */
+export interface LampCluster {
+  kind: LampKind;
+  end: 'front' | 'rear';
+  side: 'left' | 'right';
+  triangles: LampTriangle[];
+  centre: THREE.Vector3;
+  /** Extents: x = lateral width, y = height, z = longitudinal. */
+  size: THREE.Vector3;
+  /** Signed distance along `forward` (negative = rear). */
+  along: number;
+  /** Summed triangle area. */
+  area: number;
+}
+
+/** Area of a world-space triangle. */
+export function triangleArea(triangle: LampTriangle): number {
+  const ab = new THREE.Vector3().subVectors(triangle.corners[1], triangle.corners[0]);
+  const ac = new THREE.Vector3().subVectors(triangle.corners[2], triangle.corners[0]);
+  return ab.cross(ac).length() / 2;
+}
+
+/** Summed area of a triangle list. */
+export function areaOfTriangles(triangles: readonly LampTriangle[]): number {
+  let total = 0;
+  for (const triangle of triangles) total += triangleArea(triangle);
+  return total;
+}
+
+/**
+ * Splits lamp triangles into connected components (shared / near vertices).
+ *
+ * `vertexEps` is the world-space distance under which two corners count as the
+ * same vertex, so meshes authored as separate primitives still cluster.
+ */
+export function clusterLampTriangles(
+  triangles: readonly LampTriangle[],
+  forward: THREE.Vector3,
+  vertexEps = 0.03,
+): LampCluster[] {
+  const list = triangles.filter((triangle) => triangle.end !== 'side');
+  if (list.length === 0) return [];
+  const fwd = forward.clone().normalize();
+  const parent = list.map((_, index) => index);
+  const find = (index: number): number => {
+    let root = index;
+    while (parent[root] !== root) {
+      parent[root] = parent[parent[root]!]!;
+      root = parent[root]!;
+    }
+    return root;
+  };
+  const union = (a: number, b: number): void => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) parent[rb] = ra;
+  };
+
+  for (let i = 0; i < list.length; i += 1) {
+    for (let j = i + 1; j < list.length; j += 1) {
+      if (list[i]!.kind !== list[j]!.kind || list[i]!.end !== list[j]!.end) continue;
+      let shared = false;
+      for (const c1 of list[i]!.corners) {
+        for (const c2 of list[j]!.corners) {
+          if (c1.distanceTo(c2) <= vertexEps) {
+            shared = true;
+            break;
+          }
+        }
+        if (shared) break;
+      }
+      if (shared) union(i, j);
+    }
+  }
+
+  const groups = new Map<number, LampTriangle[]>();
+  for (let i = 0; i < list.length; i += 1) {
+    const root = find(i);
+    const group = groups.get(root) ?? [];
+    group.push(list[i]!);
+    groups.set(root, group);
+  }
+
+  const clusters: LampCluster[] = [];
+  for (const group of groups.values()) {
+    const box = new THREE.Box3();
+    for (const triangle of group) for (const corner of triangle.corners) box.expandByPoint(corner);
+    const centre = box.getCenter(new THREE.Vector3());
+    const size = box.getSize(new THREE.Vector3());
+    let area = 0;
+    for (const triangle of group) area += triangleArea(triangle);
+    clusters.push({
+      kind: group[0]!.kind,
+      end: group[0]!.end as 'front' | 'rear',
+      side: centre.x >= 0 ? 'left' : 'right',
+      triangles: group,
+      centre,
+      size,
+      along: centre.dot(fwd),
+      area,
+    });
+  }
+  return clusters;
+}
+
+export interface LampFilterOptions {
+  maxWidthRatio?: number;
+  maxHeightRatio?: number;
+  minDepthRatio?: number;
+}
+
+/**
+ * Keeps only clusters that look like a real lamp element (small, near the
+ * nose/tail). Large body panels painted with a lamp swatch are dropped here.
+ */
+export function acceptLampClusters(
+  clusters: readonly LampCluster[],
+  carBox: THREE.Box3,
+  forward: THREE.Vector3,
+  options: LampFilterOptions = {},
+): LampCluster[] {
+  const fwd = forward.clone().normalize();
+  const carSize = carBox.getSize(new THREE.Vector3());
+  const maxWidth = carSize.x * (options.maxWidthRatio ?? LAMP_CLUSTER_MAX_WIDTH_RATIO);
+  const maxHeight = carSize.y * (options.maxHeightRatio ?? LAMP_CLUSTER_MAX_HEIGHT_RATIO);
+  const halfLength = Math.abs(carSize.dot(fwd)) / 2;
+  const minDepth = halfLength * (options.minDepthRatio ?? LAMP_CLUSTER_MIN_DEPTH_RATIO);
+  return clusters.filter(
+    (cluster) =>
+      cluster.size.x <= maxWidth &&
+      cluster.size.y <= maxHeight &&
+      Math.abs(cluster.along) >= minDepth,
+  );
+}
+
+/** True when two clusters are mirror images across the lateral (X) axis. */
+function isMirrorPair(
+  a: LampCluster,
+  b: LampCluster,
+  tolLat: number,
+  tolY: number,
+  tolAlong: number,
+): boolean {
+  return (
+    a.kind === b.kind &&
+    a.end === b.end &&
+    a.side !== b.side &&
+    Math.abs(a.centre.x + b.centre.x) <= tolLat &&
+    Math.abs(a.centre.y - b.centre.y) <= tolY &&
+    Math.abs(a.centre.z - b.centre.z) <= tolAlong
+  );
+}
+
+function pairedClusters(
+  list: readonly LampCluster[],
+  tolLat: number,
+  tolY: number,
+  tolAlong: number,
+): LampCluster[] {
+  return list.filter((cluster) =>
+    list.some((other) => other !== cluster && isMirrorPair(cluster, other, tolLat, tolY, tolAlong)),
+  );
+}
+
+/** Drops near-coincident duplicate clusters (inner/outer lamp shells). */
+function dedupeClusters(list: readonly LampCluster[]): LampCluster[] {
+  const kept: LampCluster[] = [];
+  for (const cluster of list) {
+    const duplicate = kept.some(
+      (other) =>
+        other.kind === cluster.kind &&
+        other.side === cluster.side &&
+        other.centre.distanceTo(cluster.centre) <= 0.06,
+    );
+    if (!duplicate) kept.push(cluster);
+  }
+  return kept;
+}
+
+interface RoundedPanelSpec {
+  centreX: number;
+  centreY: number;
+  z: number;
+  width: number;
+  height: number;
+  radius: number;
+}
+
+/** Flat, rounded-corner lamp panel (surface only, no box volume). */
+function roundedPanelTriangles(
+  spec: RoundedPanelSpec,
+  kind: LampKind,
+  side: 'left' | 'right',
+  normal: THREE.Vector3,
+): LampTriangle[] {
+  const halfW = spec.width / 2;
+  const halfH = spec.height / 2;
+  const radius = Math.max(0.001, Math.min(spec.radius, halfW, halfH));
+  const outline: Array<[number, number]> = [];
+  const arc = (cx: number, cy: number, a0: number, a1: number): void => {
+    const steps = 4;
+    for (let i = 0; i <= steps; i += 1) {
+      const a = a0 + ((a1 - a0) * i) / steps;
+      outline.push([cx + Math.cos(a) * radius, cy + Math.sin(a) * radius]);
+    }
+  };
+  arc(halfW - radius, halfH - radius, 0, Math.PI / 2);
+  arc(-halfW + radius, halfH - radius, Math.PI / 2, Math.PI);
+  arc(-halfW + radius, -halfH + radius, Math.PI, Math.PI * 1.5);
+  arc(halfW - radius, -halfH + radius, Math.PI * 1.5, Math.PI * 2);
+
+  const panelCentre = new THREE.Vector3(spec.centreX, spec.centreY, spec.z);
+  const triangles: LampTriangle[] = [];
+  for (let i = 0; i < outline.length; i += 1) {
+    const p1 = outline[i]!;
+    const p2 = outline[(i + 1) % outline.length]!;
+    const a = new THREE.Vector3(spec.centreX + p1[0], spec.centreY + p1[1], spec.z);
+    const b = new THREE.Vector3(spec.centreX + p2[0], spec.centreY + p2[1], spec.z);
+    const centroid = new THREE.Vector3().add(panelCentre).add(a).add(b).multiplyScalar(1 / 3);
+    triangles.push({
+      kind,
+      corners: [panelCentre.clone(), a, b],
+      uv: [0, 0],
+      centre: centroid,
+      normal: normal.clone(),
+      end: 'rear',
+      side,
+      depth: Math.abs(spec.z),
+      woundInward: false,
+    });
+  }
+  return triangles;
+}
+
+/**
+ * Two small, symmetric, rounded lamp panels derived from the car box and the
+ * OTHER lamp's intact cluster pair.
+ *
+ * Placed just below/above the reference lamp (brake above reverse), at the
+ * same rear plane, clamped inside the body box - never floating outside.
+ */
+function buildFallbackPair(
+  kind: LampKind,
+  referenceClusters: readonly LampCluster[],
+  carBox: THREE.Box3,
+  forward: THREE.Vector3,
+): LampTriangle[] {
+  const fwd = forward.clone().normalize();
+  const carSize = carBox.getSize(new THREE.Vector3());
+  const reference = referenceClusters[0];
+
+  // Keep a natural lamp aspect (wide but not a hairline strip).
+  const rawHeight = Math.min(
+    carSize.y * LAMP_FALLBACK_HEIGHT_RATIO,
+    Math.max(reference ? reference.size.y * 0.55 : 0, carSize.y * 0.038),
+  );
+  const rawWidth = Math.min(
+    carSize.x * LAMP_FALLBACK_WIDTH_RATIO,
+    Math.max(reference ? reference.size.x * 1.3 : 0, carSize.x * 0.075),
+  );
+  const height = Math.min(carSize.y * LAMP_FALLBACK_HEIGHT_RATIO, Math.max(rawHeight, rawWidth / 3.2));
+  const width = rawWidth;
+  const refX = reference ? Math.abs(reference.centre.x) : carSize.x * 0.32;
+  const refY = reference ? reference.centre.y : carBox.min.y + carSize.y * 0.32;
+  // Reference lamp's rear plane; fall back to the box's own rear-most plane.
+  const rearAlong = (() => {
+    let min = Infinity;
+    for (const x of [carBox.min.x, carBox.max.x]) {
+      for (const y of [carBox.min.y, carBox.max.y]) {
+        for (const z of [carBox.min.z, carBox.max.z]) {
+          min = Math.min(min, new THREE.Vector3(x, y, z).dot(fwd));
+        }
+      }
+    }
+    return min;
+  })();
+  // `centre.z` is used directly because the panels are axis-aligned to the
+  // rear face in model space; for raw models the rear plane is -Z.
+  const z = reference ? reference.centre.z : Math.abs(fwd.z) > 0.9 ? rearAlong : carBox.min.z;
+
+  const gap = height * 0.75;
+  const sign = kind === 'red' ? 1 : -1;
+  let centreY = refY + sign * (reference ? reference.size.y / 2 + gap : 0);
+  const margin = height * 0.6;
+  centreY = Math.min(carBox.max.y - margin, Math.max(carBox.min.y + margin, centreY));
+
+  const normal = fwd.clone().negate();
+  const out: LampTriangle[] = [];
+  for (const side of ['left', 'right'] as const) {
+    const lateralSign = side === 'left' ? 1 : -1;
+    out.push(
+      ...roundedPanelTriangles(
+        { centreX: refX * lateralSign, centreY, z, width, height, radius: height * 0.45 },
+        kind,
+        side,
+        normal,
+      ),
+    );
+  }
+  return out;
+}
+
+export interface OverlayLampDebug {
+  rearFaceArea: number;
+  brakeArea: number;
+  reverseArea: number;
+  brakeLeftArea: number;
+  brakeRightArea: number;
+  reverseLeftArea: number;
+  reverseRightArea: number;
+  brakeFallback: boolean;
+  reverseFallback: boolean;
+}
+
+export interface OverlayLampSelection {
+  brake: LampTriangle[];
+  reverse: LampTriangle[];
+  debug: OverlayLampDebug;
+}
+
+/**
+ * Slides every overlay triangle onto the car's rear-most plane along `forward`.
+ *
+ * Several models bury their tail lamps 0.1-0.25 units behind the outer shell
+ * (FREE_TRUCK_01's whole rear), so a lamp-shaped overlay built at the authored
+ * depth is hidden by the body. Snapping to the rear plane keeps the authored
+ * X/Y shape and guarantees the lamp is visible and flush with the surface.
+ */
+function snapOverlayToRearPlane(
+  triangles: readonly LampTriangle[],
+  carBox: THREE.Box3,
+  forward: THREE.Vector3,
+): LampTriangle[] {
+  if (triangles.length === 0) return [];
+  const fwd = forward.clone().normalize();
+  let minAlong = Infinity;
+  for (const x of [carBox.min.x, carBox.max.x]) {
+    for (const y of [carBox.min.y, carBox.max.y]) {
+      for (const z of [carBox.min.z, carBox.max.z]) {
+        minAlong = Math.min(minAlong, new THREE.Vector3(x, y, z).dot(fwd));
+      }
+    }
+  }
+  const push = 0.012; // sit a hair proud of the shell (no z-fighting)
+  return triangles.map((triangle) => {
+    const shift = minAlong - triangle.centre.dot(fwd) + push;
+    const offset = fwd.clone().multiplyScalar(shift);
+    return {
+      ...triangle,
+      corners: triangle.corners.map((corner) => corner.clone().add(offset)) as [
+        THREE.Vector3,
+        THREE.Vector3,
+        THREE.Vector3,
+      ],
+      centre: triangle.centre.clone().add(offset),
+      normal: fwd.clone().negate(),
+      depth: Math.abs(minAlong),
+    };
+  });
+}
+
+function sideArea(triangles: readonly LampTriangle[], side: 'left' | 'right'): number {
+  let total = 0;
+  for (const triangle of triangles) {
+    const lateral = (triangle.corners[0].x + triangle.corners[1].x + triangle.corners[2].x) / 3;
+    if ((lateral >= 0 ? 'left' : 'right') === side) total += triangleArea(triangle);
+  }
+  return total;
+}
+
+/**
+ * Chooses the brake (red) and reverse (white) overlay triangles.
+ *
+ * 1. Clusters the lamp triangles, keeps only small / near-tail clusters and
+ *    requires a mirrored partner (so body panels and centred third-brake
+ *    lights are excluded).
+ * 2. Mirrors the reference side to the other side: both lamps are the same
+ *    size and shape by construction.
+ * 3. Falls back to small rounded panels (derived from the car box and the
+ *    other lamp's position) when no valid pair exists.
+ */
+export function selectOverlayLamps(
+  lampTriangles: readonly LampTriangle[],
+  carBox: THREE.Box3,
+  forward: THREE.Vector3,
+): OverlayLampSelection {
+  const fwd = forward.clone().normalize();
+  const carSize = carBox.getSize(new THREE.Vector3());
+  const clusters = acceptLampClusters(clusterLampTriangles(lampTriangles, fwd), carBox, fwd);
+  const rear = clusters.filter((cluster) => cluster.end === 'rear');
+  const tolLat = carSize.x * 0.28;
+  const tolY = carSize.y * 0.25;
+  const tolAlong = Math.abs(carSize.dot(fwd)) * 0.05;
+
+  const pairedByKind = (kind: LampKind): LampCluster[] =>
+    pairedClusters(
+      rear.filter((cluster) => cluster.kind === kind),
+      tolLat,
+      tolY,
+      tolAlong,
+    );
+
+  const buildFor = (kind: LampKind, otherKind: LampKind): { triangles: LampTriangle[]; fallback: boolean } => {
+    const paired = pairedByKind(kind);
+    if (paired.length > 0) {
+      const axisArea = (side: 'left' | 'right'): number =>
+        paired.filter((cluster) => cluster.side === side).reduce((sum, cluster) => sum + cluster.area, 0);
+      const referenceSide: 'left' | 'right' = axisArea('left') >= axisArea('right') ? 'left' : 'right';
+      const reference = dedupeClusters(paired.filter((cluster) => cluster.side === referenceSide));
+      const triangles: LampTriangle[] = [];
+      for (const cluster of reference) {
+        for (const triangle of cluster.triangles) triangles.push(triangle);
+        for (const triangle of cluster.triangles) triangles.push(mirrorTriangle(triangle));
+      }
+      return { triangles, fallback: false };
+    }
+    const otherPaired = dedupeClusters(pairedByKind(otherKind));
+    return { triangles: buildFallbackPair(kind, otherPaired, carBox, fwd), fallback: true };
+  };
+
+  const brake = buildFor('red', 'white');
+  const reverse = buildFor('white', 'red');
+  const rearFaceArea = carSize.x * carSize.y;
+  // Snap both overlays onto the (visible) rear plane of the shell.
+  const brakeTriangles = snapOverlayToRearPlane(brake.triangles, carBox, fwd);
+  const reverseTriangles = snapOverlayToRearPlane(reverse.triangles, carBox, fwd);
+  return {
+    brake: brakeTriangles,
+    reverse: reverseTriangles,
+    debug: {
+      rearFaceArea,
+      brakeArea: areaOfTriangles(brakeTriangles),
+      reverseArea: areaOfTriangles(reverseTriangles),
+      brakeLeftArea: sideArea(brakeTriangles, 'left'),
+      brakeRightArea: sideArea(brakeTriangles, 'right'),
+      reverseLeftArea: sideArea(reverseTriangles, 'left'),
+      reverseRightArea: sideArea(reverseTriangles, 'right'),
+      brakeFallback: brake.fallback,
+      reverseFallback: reverse.fallback,
+    },
+  };
 }
 
 /** Reflects a world-space triangle across the X = 0 plane (lateral mirror). */

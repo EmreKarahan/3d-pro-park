@@ -4,15 +4,20 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { vehicleRegistry } from '../garage/VehicleRegistry';
 import { CAR_2D_LENGTH, CAR_2D_WIDTH, SCALE_3D } from '../content/street/streetConstants';
 import {
+  acceptLampClusters,
   buildLampFaceTwin,
   buildLampOverlay,
+  clusterLampTriangles,
   collectInwardFacesInLampRegions,
   createPaletteSampler,
   disposeOverlayMaterials,
   findPaletteImage,
+  getUnpaintedPaletteTexture,
   getOverlayMaterials,
   isLampColour,
+  LAMP_CLUSTER_MAX_WIDTH_RATIO,
   repairLampSymmetry,
+  selectOverlayLamps,
   type LampSymmetryReport,
   type LampTriangle,
   type PaletteSampler,
@@ -281,6 +286,8 @@ interface CarTemplate {
   /** Lamp symmetry repair result (diagnostics/tests). */
   readonly lampReport: LampSymmetryReport | null;
   readonly palette: PaletteSampler | null;
+  /** The pack's original palette image (for the unpainted lamp-face twin). */
+  readonly paletteImage: (CanvasImageSource & { width: number; height: number }) | null;
 }const templates = new Map<RoadCarModelId, CarTemplate>();
 let loadPromise: Promise<void> | null = null;
 
@@ -418,6 +425,7 @@ function measureTemplate(
     reverseOverlay: THREE.Group | null;
     lampReport: LampSymmetryReport | null;
     palette: PaletteSampler | null;
+    paletteImage: (CanvasImageSource & { width: number; height: number }) | null;
     lampSwatches: Swatch[];
     lampTriangles: readonly LampTriangle[];
     lampTwinTriangles: readonly LampTriangle[];
@@ -426,6 +434,7 @@ function measureTemplate(
     reverseOverlay: null,
     lampReport: null,
     palette: null,
+    paletteImage: null,
     lampSwatches: [],
     lampTriangles: [],
     lampTwinTriangles: [],
@@ -603,36 +612,47 @@ async function loadModel(id: RoadCarModelId): Promise<void> {
     if (palette) {
       // Repair modelled asymmetry (inward-wound / missing lamps on one side).
       lampReport = repairLampSymmetry(scene, palette, forward);
+      const carBox = new THREE.Box3().setFromObject(scene);
       const materials = getOverlayMaterials();
-      // Brake / reverse overlays from the model's own tail lamp triangles:
-      // the lit shape IS the lamp's shape, never a box.
+      // Overlay lamps come from SMALL, symmetric clusters only (large body
+      // panels painted with a lamp swatch are rejected) with a rounded-panel
+      // fallback per model when no valid pair exists.
+      const overlayLamps = selectOverlayLamps(lampReport.triangles, carBox, forward);
       brakeOverlay = buildLampOverlay(
-        lampReport.triangles,
+        overlayLamps.brake,
         'red',
         'road-car-brake-lamp',
         materials.brake,
         {},
       );
       reverseOverlay = buildLampOverlay(
-        lampReport.triangles,
+        overlayLamps.reverse,
         'white',
         'road-car-reverse-lamp',
         materials.reverse,
         {},
       );
       // Faces the authored model winds inward (hidden by culling), including
-      // the grey lens inserts that are not lamp-coloured. Corners that were
-      // repaired are skipped: their fragments are replaced by the mirror set.
-      const repaired = new Set(lampReport.repairedCorners);
-      const inward = collectInwardFacesInLampRegions(
-        scene,
-        palette,
-        lampReport.triangles,
+      // the grey lens inserts that are not lamp-coloured. Only SMALL lamp
+      // clusters define regions, so a painted cargo door can never seed one.
+      const smallClusters = acceptLampClusters(
+        clusterLampTriangles(lampReport.triangles, forward),
+        carBox,
         forward,
-      ).filter((triangle) => !repaired.has(`${triangle.end}-${triangle.kind}-${triangle.side}`));
+      );
+      const twinSource = smallClusters.flatMap((cluster) => cluster.triangles);
+      const repaired = new Set(lampReport.repairedCorners);
+      const inward = collectInwardFacesInLampRegions(scene, palette, twinSource, forward).filter(
+        (triangle) => !repaired.has(`${triangle.end}-${triangle.kind}-${triangle.side}`),
+      );
       // Draw the repaired mirrors too, so a one-sided fragment becomes a full
-      // lamp on both sides.
-      lampTwinTriangles = [...inward, ...lampReport.mirrored];
+      // lamp on both sides. Skip any oversized triangle (a mirrored body panel).
+      const maxTwinWidth = carBox.getSize(new THREE.Vector3()).x * LAMP_CLUSTER_MAX_WIDTH_RATIO;
+      const smallMirrors = lampReport.mirrored.filter((triangle) => {
+        const xs = triangle.corners.map((corner) => corner.x);
+        return Math.max(...xs) - Math.min(...xs) <= maxTwinWidth;
+      });
+      lampTwinTriangles = [...inward, ...smallMirrors];
       scene.updateMatrixWorld(true);
     }
 
@@ -641,6 +661,7 @@ async function loadModel(id: RoadCarModelId): Promise<void> {
       reverseOverlay,
       lampReport,
       palette,
+      paletteImage,
       lampSwatches,
       lampTriangles: lampReport?.triangles ?? [],
       lampTwinTriangles: lampTwinTriangles,
@@ -1164,8 +1185,13 @@ export class RoadCarFactory {
     // so both sides show the lamp's authored colour at the same brightness -
     // a lit material would render the inward-wound side darker than the twin.
     if (template.lampTwinTriangles.length > 0) {
+      // Sample the ORIGINAL palette (never the repainted one): the twin also
+      // covers lens/trim faces, which must keep their authored grey instead of
+      // showing the player's paint colour.
+      const paletteImage = template.paletteImage;
+      const twinMap = paletteImage ? getUnpaintedPaletteTexture(paletteImage) : null;
       const twinMaterial = new THREE.MeshBasicMaterial({
-        map: bodyMat.map,
+        map: twinMap,
         side: THREE.DoubleSide,
       });
       twinMaterial.name = 'road-car-lamp-face-material';
