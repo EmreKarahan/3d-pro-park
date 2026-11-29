@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { vehicleRegistry } from '../garage/VehicleRegistry';
 import { CAR_2D_LENGTH, CAR_2D_WIDTH, SCALE_3D } from '../content/street/streetConstants';
 
@@ -779,6 +780,13 @@ export interface RoadCarOptions {
   withLights?: boolean;
   /** Adds steer/roll wheel pivots (player car only by default). */
   withWheels?: boolean;
+  /**
+   * Task 7 (performance): bake every static body/glass mesh of the model into
+   * ONE geometry per material. A parked car drops from ~8 draw calls to 2
+   * with identical pixels (same geometry, same materials, same transforms).
+   * Only valid for cars that never animate their parts.
+   */
+  mergeStatic?: boolean;
 }
 
 /** Brake/ reverse light controller attached to a car instance. */
@@ -841,6 +849,78 @@ export function disposeRoadCarSharedAssets(): void {
   lightAssets.reverse.dispose();
   lightAssets.glow.dispose();
   lightAssets = null;
+}
+
+/**
+ * Task 7: merges every mesh under `model` into one geometry per MATERIAL,
+ * baking each mesh's local transform into the vertices. The result is
+ * pixel-identical (same geometry data + same material instance), but a parked
+ * car costs 2 draw calls (body + glass) instead of one per GLB primitive.
+ *
+ * Returns the geometries it created so the instance can dispose them.
+ */
+function mergeModelByMaterial(model: THREE.Object3D): THREE.BufferGeometry[] {
+  model.updateMatrixWorld(true);
+  const base = model.matrixWorld.clone().invert();
+  const groups = new Map<string, { material: THREE.Material; geometries: THREE.BufferGeometry[] }>();
+  const meshes: THREE.Mesh[] = [];
+  model.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    if ((object as unknown as THREE.InstancedMesh).isInstancedMesh) return;
+    if (Array.isArray(mesh.material)) return;
+    if (mesh.morphTargetInfluences && mesh.morphTargetInfluences.length) return;
+    meshes.push(mesh);
+  });
+  if (meshes.length < 2) return [];
+
+  for (const mesh of meshes) {
+    const attrs = Object.entries(mesh.geometry.attributes)
+      .map(([name, attr]) => `${name}:${attr.itemSize}:${attr.normalized}`)
+      .sort()
+      .join('|');
+    const signature = `${attrs}|idx:${mesh.geometry.index ? 1 : 0}`;
+    const material = mesh.material as THREE.Material;
+    const key = `${material.uuid}|${signature}`;
+    let group = groups.get(key);
+    if (!group) {
+      group = { material, geometries: [] };
+      groups.set(key, group);
+    }
+    const geometry = mesh.geometry.clone();
+    const rel = new THREE.Matrix4().multiplyMatrices(base, mesh.matrixWorld);
+    geometry.applyMatrix4(rel);
+    group.geometries.push(geometry);
+  }
+
+  const created: THREE.BufferGeometry[] = [];
+  // Detach the original primitives only when the merge actually happened.
+  for (const mesh of meshes) {
+    if (mesh.parent) mesh.parent.remove(mesh);
+  }
+  for (const group of groups.values()) {
+    const merged = group.geometries.length === 1 ? group.geometries[0]! : mergeGeometries(group.geometries, false);
+    if (!merged) {
+      // Attribute mismatch (should not happen for one GLB): keep a mesh per part.
+      for (const geometry of group.geometries) {
+        const mesh = new THREE.Mesh(geometry, group.material);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        model.add(mesh);
+        created.push(geometry);
+      }
+      continue;
+    }
+    if (merged !== group.geometries[0]) {
+      for (const geometry of group.geometries) geometry.dispose();
+    }
+    const mesh = new THREE.Mesh(merged, group.material);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    model.add(mesh);
+    created.push(merged);
+  }
+  return created;
 }
 
 export class RoadCarFactory {
@@ -927,6 +1007,9 @@ export class RoadCarFactory {
       mesh.castShadow = true;
       mesh.receiveShadow = true;
     });
+
+    // Task 7: static cars (parked/traffic) collapse to 2 draw calls here.
+    const mergedGeometries = options.mergeStatic ? mergeModelByMaterial(model) : [];
 
     // Normalise to the shared 2D footprint; keep the model's own proportions.
     const length = Math.max(0.0001, template.size.x);
@@ -1019,6 +1102,7 @@ export class RoadCarFactory {
       wheels,
       dispose: () => {
         for (const material of materials) material.dispose();
+        for (const geometry of mergedGeometries) geometry.dispose();
         root.removeFromParent();
         root.clear();
       },

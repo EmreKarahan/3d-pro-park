@@ -270,6 +270,63 @@ function findSignSpot(lvl) {
     return best;
 }
 
+// ---------- Statik nesne birleştirme (InstancedMesh) ----------
+/**
+ * Task 7: every tree/lamp/hedge/barrier stripe/curb piece is its own mesh,
+ * which cost up to 616 draw calls on the busiest levels. All of them share
+ * one of four base geometries (BOX/CYL/ICO/PLANE) and a handful of shared
+ * materials, so they can be drawn as InstancedMesh groups instead - same
+ * vertices, same materials, identical pixels, one draw call per
+ * (geometry x material) pair.
+ *
+ * Only static prop meshes are batched; buildings, the painted road texture,
+ * signs (unique materials) and cars stay untouched.
+ */
+const SHARED_GEOMETRIES = new Set([BOX, CYL, ICO, PLANE]);
+/** Per-instance recreation keeps the exact transform, so the look is identical. */
+function batchStaticProps(world) {
+    world.updateMatrixWorld(true);
+    const worldInverse = new THREE.Matrix4().copy(world.matrixWorld).invert();
+    const groups = new Map();
+    const victims = [];
+
+    world.traverse((obj) => {
+        if (!obj.isMesh || obj.isInstancedMesh) return;
+        if (Array.isArray(obj.material)) return;
+        if (!SHARED_GEOMETRIES.has(obj.geometry)) return;
+        if (obj.morphTargetInfluences && obj.morphTargetInfluences.length) return;
+        const key = `${obj.geometry.uuid}|${obj.material.uuid}|${obj.castShadow ? 1 : 0}${obj.receiveShadow ? 1 : 0}`;
+        let group = groups.get(key);
+        if (!group) {
+            group = { geometry: obj.geometry, material: obj.material, castShadow: obj.castShadow, receiveShadow: obj.receiveShadow, matrices: [] };
+            groups.set(key, group);
+        }
+        const rel = new THREE.Matrix4().multiplyMatrices(worldInverse, obj.matrixWorld);
+        group.matrices.push(rel);
+        victims.push(obj);
+    });
+
+    let created = 0;
+    for (const group of groups.values()) {
+        if (group.matrices.length < 2) continue; // a single mesh is already optimal
+        const mesh = new THREE.InstancedMesh(group.geometry, group.material, group.matrices.length);
+        for (let i = 0; i < group.matrices.length; i += 1) mesh.setMatrixAt(i, group.matrices[i]);
+        mesh.instanceMatrix.needsUpdate = true;
+        mesh.castShadow = group.castShadow;
+        mesh.receiveShadow = group.receiveShadow;
+        mesh.frustumCulled = false; // instances span the whole level
+        world.add(mesh);
+        created += 1;
+    }
+    // Remove the originals that made it into a batch (instances now draw them).
+    for (const obj of victims) {
+        const key = `${obj.geometry.uuid}|${obj.material.uuid}|${obj.castShadow ? 1 : 0}${obj.receiveShadow ? 1 : 0}`;
+        const group = groups.get(key);
+        if (group && group.matrices.length >= 2) obj.parent && obj.parent.remove(obj);
+    }
+    return created;
+}
+
 // ---------- Ana kurulum ----------
 function build(lvl, parent, levelIdx, maxAnisotropy = 4) {
     disposeLevel();
@@ -391,5 +448,8 @@ function build(lvl, parent, levelIdx, maxAnisotropy = 4) {
         else if (k === 'gate') addGate(world, p[1], p[2], p[3]);
         else if (k === 'tree') addTree(world, p[1], p[2], p[3] || 1, 0.32, r);
     }
+
+    // Task 7: collapse the countless static props into instanced draw calls.
+    batchStaticProps(world);
 }
 export const StreetScene = { build, disposeLevel };

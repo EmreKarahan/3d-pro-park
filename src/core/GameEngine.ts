@@ -568,6 +568,7 @@ export class GameEngine {
         Math.round(parked.y / 40) * 13;
       const instance = carFactory.create(parked.color ?? '#ef4444', {
         model: pickTrafficModel(seed),
+        mergeStatic: true,
       });
       instance.root.position.set(to3DX(parked.x), 0, to3DZ(parked.y));
       instance.root.rotation.y = -parked.angle;
@@ -581,6 +582,7 @@ export class GameEngine {
       const seed = index * 23 + moverIndex * 41 + 5;
       const instance = carFactory.create(mover.color ?? '#14b8a6', {
         model: pickTrafficModel(seed),
+        mergeStatic: true,
       });
       instance.root.position.set(to3DX(mover.x), 0, to3DZ(mover.y));
       instance.root.rotation.y = -mover.angle;
