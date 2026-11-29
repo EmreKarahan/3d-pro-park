@@ -5,6 +5,7 @@ import { vehicleRegistry } from '../garage/VehicleRegistry';
 import { CAR_2D_LENGTH, CAR_2D_WIDTH, SCALE_3D } from '../content/street/streetConstants';
 import {
   buildLampFaceTwin,
+  buildLampOverlay,
   collectInwardFacesInLampRegions,
   createPaletteSampler,
   disposeOverlayMaterials,
@@ -601,9 +602,24 @@ async function loadModel(id: RoadCarModelId): Promise<void> {
     const forward = forwardForYaw(yaw);
     if (palette) {
       // Repair modelled asymmetry (inward-wound / missing lamps on one side).
-      // The brake/reverse overlays are built in the next step (mevcut kutu
-      // overlay korunuyor), so this commit only fixes lamp VISIBILITY.
       lampReport = repairLampSymmetry(scene, palette, forward);
+      const materials = getOverlayMaterials();
+      // Brake / reverse overlays from the model's own tail lamp triangles:
+      // the lit shape IS the lamp's shape, never a box.
+      brakeOverlay = buildLampOverlay(
+        lampReport.triangles,
+        'red',
+        'road-car-brake-lamp',
+        materials.brake,
+        {},
+      );
+      reverseOverlay = buildLampOverlay(
+        lampReport.triangles,
+        'white',
+        'road-car-reverse-lamp',
+        materials.reverse,
+        {},
+      );
       // Faces the authored model winds inward (hidden by culling), including
       // the grey lens inserts that are not lamp-coloured. Corners that were
       // repaired are skipped: their fragments are replaced by the mirror set.
@@ -971,21 +987,12 @@ export interface RoadCarInstance {
 // The lamp materials live in `RoadCarLamps.ts` (shape-accurate overlays); this
 // module only owns their lifecycle so switching levels never leaks GPU memory.
 
-/** Box geometry used by the legacy brake/reverse overlay (shared, disposed). */
-let boxLampGeometry: THREE.BoxGeometry | null = null;
-function getBoxLampGeometry(): THREE.BoxGeometry {
-  boxLampGeometry ??= new THREE.BoxGeometry(1, 1, 1);
-  return boxLampGeometry;
-}
-
 /**
  * Releases the shared lamp materials. Called when a road level is disposed;
  * the next level recreates them lazily.
  */
 export function disposeRoadCarSharedAssets(): void {
   disposeOverlayMaterials();
-  boxLampGeometry?.dispose();
-  boxLampGeometry = null;
 }
 
 /**
@@ -1199,50 +1206,36 @@ export class RoadCarFactory {
 
 
     // --- brake / reverse lamps (player car) -------------------------------
-    // STEP 1 (this commit): lamp visibility/symmetry is fixed above; the
-    // brake/reverse overlays keep the previous box implementation so the two
-    // fixes stay in separate commits.
+    // The lit shape comes from the model's OWN tail lamp triangles (see
+    // RoadCarLamps.ts) - never a box. Template overlays clone with the model:
+    // geometry AND materials stay shared between all cars.
     let lights: RoadCarLights | null = null;
     if (options.withLights) {
-      const brakeVisible: THREE.Object3D[] = [];
-      const reverseVisible: THREE.Object3D[] = [];
-      const group = new THREE.Group();
-      group.name = 'road-car-lights';
-      const rearX = -CAR_LENGTH / 2 + 0.14;
-      const lightY = naturalHeight * 0.6;
-      const halfW = CAR_WIDTH * 0.32;
-      const boxGeometry = getBoxLampGeometry();
-      const assets = getOverlayMaterials();
-      for (const side of [-1, 1]) {
-        const brake = new THREE.Mesh(boxGeometry, assets.brake);
-        brake.scale.set(0.09 / scaleX, 0.17 / scaleY, 0.3 / scaleZ);
-        brake.position.set(rearX / scaleX, lightY / scaleY, (side * halfW) / scaleZ);
-        brake.visible = false;
-        group.add(brake);
-        brakeVisible.push(brake);
-
-        const reverse = new THREE.Mesh(boxGeometry, assets.reverse);
-        reverse.scale.set(0.07 / scaleX, 0.11 / scaleY, 0.17 / scaleZ);
-        reverse.position.set(rearX / scaleX, (naturalHeight * 0.48) / scaleY, (side * halfW * 0.52) / scaleZ);
-        reverse.visible = false;
-        group.add(reverse);
-        reverseVisible.push(reverse);
+      const lit: THREE.Mesh[] = [];
+      model.traverse((node) => {
+        if (!(node as THREE.Mesh).isMesh) return; // never hide the group itself
+        if (!node.name.startsWith('road-car-brake') && !node.name.startsWith('road-car-reverse')) return;
+        lit.push(node as THREE.Mesh);
+      });
+      if (lit.length > 0) {
+        for (const node of lit) node.visible = false;
+        const isBrake = (node: THREE.Object3D): boolean => node.name.startsWith('road-car-brake');
+        const isReverse = (node: THREE.Object3D): boolean => node.name.startsWith('road-car-reverse');
+        let lastBrake = false;
+        let lastReverse = false;
+        lights = {
+          setLights(brake: boolean, reverse: boolean): void {
+            if (brake !== lastBrake) {
+              lastBrake = brake;
+              for (const node of lit) if (isBrake(node)) node.visible = brake;
+            }
+            if (reverse !== lastReverse) {
+              lastReverse = reverse;
+              for (const node of lit) if (isReverse(node)) node.visible = reverse;
+            }
+          },
+        };
       }
-      root.add(group);
-      let lastBrake = false;
-      let lastReverse = false;
-      lights = {
-        setLights(brake: boolean, reverse: boolean): void {
-          if (brake !== lastBrake) {
-            lastBrake = brake;
-            for (const mesh of brakeVisible) mesh.visible = brake;
-          }
-          if (reverse !== lastReverse) {
-            lastReverse = reverse;
-            for (const mesh of reverseVisible) mesh.visible = reverse;
-          }
-        },
-      };
     }
 
     return {
