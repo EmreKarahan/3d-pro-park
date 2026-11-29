@@ -3,6 +3,19 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { vehicleRegistry } from '../garage/VehicleRegistry';
 import { CAR_2D_LENGTH, CAR_2D_WIDTH, SCALE_3D } from '../content/street/streetConstants';
+import {
+  buildLampFaceTwin,
+  collectInwardFacesInLampRegions,
+  createPaletteSampler,
+  disposeOverlayMaterials,
+  findPaletteImage,
+  getOverlayMaterials,
+  isLampColour,
+  repairLampSymmetry,
+  type LampSymmetryReport,
+  type LampTriangle,
+  type PaletteSampler,
+} from './RoadCarLamps';
 
 /**
  * Car mesh factory for the 2D road levels.
@@ -148,11 +161,17 @@ interface Swatch {
  * decals keep their authored colours. Shading detail inside a swatch is
  * preserved by scaling luminance toward the target colour.
  */
-function recolorPalette(colorHex: string, swatches: readonly Swatch[]): THREE.Texture | null {
+function recolorPalette(
+  colorHex: string,
+  swatches: readonly Swatch[],
+  protectedSwatches: readonly Swatch[] = [],
+): THREE.Texture | null {
   const image = paletteImage;
   if (!image || typeof document === 'undefined' || swatches.length === 0) return null;
 
-  const key = `${swatches.map((s) => s.r * 65536 + s.g * 256 + s.b).join('_')}:${colorHex}`;
+  const key = `${swatches.map((s) => s.r * 65536 + s.g * 256 + s.b).join('_')}:${colorHex}:${protectedSwatches
+    .map((s) => s.r * 65536 + s.g * 256 + s.b)
+    .join('_')}`;
   const cached = paletteCache.get(key);
   if (cached) return cached;
 
@@ -180,12 +199,21 @@ function recolorPalette(colorHex: string, swatches: readonly Swatch[]): THREE.Te
   const region = ctx.getImageData(0, 0, PALETTE_SIZE, PALETTE_SIZE);
   const data = region.data;
   const TOLERANCE = 26;
+  /** True when a palette pixel belongs to a lamp swatch (never repaint it). */
+  const isLampPixel = (r: number, g: number, b: number): boolean =>
+    protectedSwatches.some(
+      (candidate) =>
+        Math.abs(r - candidate.r) <= TOLERANCE &&
+        Math.abs(g - candidate.g) <= TOLERANCE &&
+        Math.abs(b - candidate.b) <= TOLERANCE,
+    );
 
   for (let i = 0; i < data.length; i += 4) {
     const r = data[i] ?? 0;
     const g = data[i + 1] ?? 0;
     const b = data[i + 2] ?? 0;
 
+    if (isLampPixel(r, g, b)) continue;
     let swatch: Swatch | null = null;
     for (const candidate of swatches) {
       if (
@@ -235,8 +263,23 @@ interface CarTemplate {
   readonly minY: number;
   /** Exact palette colours sampled by the body mesh (empty = no palette). */
   readonly paintSwatches: readonly Swatch[];
+  /**
+   * Exact palette colours sampled by the lamp faces. Repainting must skip
+   * these, otherwise tail lamps turn into body paint.
+   */
+  readonly lampSwatches: readonly Swatch[];
   /** True when the primitive stand-in was used. */
   readonly isPlaceholder: boolean;
+  /** Brake / reverse overlays built from the model's own tail lamp faces. */
+  readonly brakeOverlay: THREE.Group | null;
+  readonly reverseOverlay: THREE.Group | null;
+  /** Symmetric lamp face triangles (model-local) for the brake overlay. */
+  readonly lampTriangles: readonly LampTriangle[];
+  /** Inward-wound faces to draw double-sided (lamp shells + lens inserts). */
+  readonly lampTwinTriangles: readonly LampTriangle[];
+  /** Lamp symmetry repair result (diagnostics/tests). */
+  readonly lampReport: LampSymmetryReport | null;
+  readonly palette: PaletteSampler | null;
 }const templates = new Map<RoadCarModelId, CarTemplate>();
 let loadPromise: Promise<void> | null = null;
 
@@ -339,31 +382,60 @@ function rotatedBounds(
   };
 }
 
-function measureTemplate(scene: THREE.Group, isPlaceholder: boolean): CarTemplate {
-  // 0. Which exact palette colours does this model's body paint use?
-  const paintSwatches = measurePaintSwatches(scene);
-
-  // 1. Front axle minus rear axle = the model's own forward direction.
+/**
+ * Y rotation that turns the model's own front axle toward +X (factory
+ * convention). Falls back to the longest horizontal axis when the GLB has no
+ * named wheels.
+ */
+function computeYaw(scene: THREE.Object3D): number {
   const front = wheelWorldCenter(scene, new Set(['wheel_fl', 'wheel_fr']));
   const rear = wheelWorldCenter(scene, new Set(['wheel_bl', 'wheel_br', 'wheel_rl', 'wheel_rr']));
-
-  let yaw = 0;
   if (front && rear) {
     const fx = front.x - rear.x;
     const fz = front.z - rear.z;
-    if (Math.hypot(fx, fz) > 1e-5) {
-      // Rotate forward onto +X: theta = atan2(fz, fx).
-      yaw = Math.atan2(fz, fx);
-    }
-  } else {
-    // No named wheels: fall back to the longest horizontal axis.
-    scene.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(scene);
-    const size = new THREE.Vector3();
-    box.getSize(size);
-    if (size.x > size.z) yaw = 0;
-    else if (size.z > size.x) yaw = Math.PI / 2;
+    if (Math.hypot(fx, fz) > 1e-5) return Math.atan2(fz, fx);
+    return 0;
   }
+  scene.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(scene);
+  const size = new THREE.Vector3();
+  box.getSize(size);
+  if (size.x >= size.z) return 0;
+  return Math.PI / 2;
+}
+
+/** Unit forward vector of the raw model for a given factory yaw. */
+function forwardForYaw(yaw: number): THREE.Vector3 {
+  return new THREE.Vector3(Math.cos(yaw), 0, Math.sin(yaw));
+}
+
+function measureTemplate(
+  scene: THREE.Group,
+  isPlaceholder: boolean,
+  lamps: {
+    brakeOverlay: THREE.Group | null;
+    reverseOverlay: THREE.Group | null;
+    lampReport: LampSymmetryReport | null;
+    palette: PaletteSampler | null;
+    lampSwatches: Swatch[];
+    lampTriangles: readonly LampTriangle[];
+    lampTwinTriangles: readonly LampTriangle[];
+  } = {
+    brakeOverlay: null,
+    reverseOverlay: null,
+    lampReport: null,
+    palette: null,
+    lampSwatches: [],
+    lampTriangles: [],
+    lampTwinTriangles: [],
+  },
+): CarTemplate {
+  // 0. Which exact palette colours does this model's body paint use? Lamp
+  //    swatches are excluded (they must stay white/red/amber, never paint).
+  const paintSwatches = measurePaintSwatches(scene, lamps.lampSwatches);
+
+  // 1. Front axle minus rear axle = the model's own forward direction.
+  const yaw = computeYaw(scene);
 
   const bounds = rotatedBounds(scene, yaw);
   return {
@@ -374,6 +446,7 @@ function measureTemplate(scene: THREE.Group, isPlaceholder: boolean): CarTemplat
     minY: bounds.minY,
     paintSwatches,
     isPlaceholder,
+    ...lamps,
   };
 }
 
@@ -385,14 +458,16 @@ function measureTemplate(scene: THREE.Group, isPlaceholder: boolean): CarTemplat
  * most-sampled colours lets the painter retint only those swatches; tires,
  * glass, lights and decals keep the authored palette.
  */
-function measurePaintSwatches(scene: THREE.Object3D): Swatch[] {
+function measurePaintSwatches(scene: THREE.Object3D, protectedSwatches: readonly Swatch[] = []): Swatch[] {
   const meshes: THREE.Mesh[] = [];
   scene.traverse((object) => {
     const mesh = object as THREE.Mesh;
     if (!mesh.isMesh) return;
     const name = mesh.name.toLowerCase();
-    // "car_body" / "truck_body" but never a window/glass part.
-    if (!/body/.test(name) || /window|win/.test(name)) return;
+    // "car_body" / "truck_body" but never a window/glass part. The mirrored
+    // lamp copies are named "<body>:lamp-mirror" and must never contribute
+    // paint samples (their UVs are lamp swatches).
+    if (!/body/.test(name) || /window|win|lamp-mirror/.test(name)) return;
     meshes.push(mesh);
   });
   if (meshes.length === 0) return [];
@@ -429,6 +504,20 @@ function measurePaintSwatches(scene: THREE.Object3D): Swatch[] {
       const min = Math.min(r, g, b);
       if (max < 28) continue;
       if (max - min < 18) continue;
+      // NEVER treat a lamp swatch as paint: white lamps are excluded by the
+      // grey rule above, but the red tail lamps and amber indicators would
+      // otherwise be repainted with the body colour (the "missing lamp" bug).
+      if (isLampColour([r, g, b])) continue;
+      if (
+        protectedSwatches.some(
+          (candidate) =>
+            Math.abs(r - candidate.r) <= 26 &&
+            Math.abs(g - candidate.g) <= 26 &&
+            Math.abs(b - candidate.b) <= 26,
+        )
+      ) {
+        continue;
+      }
       // Quantise lightly so neighbouring shades merge into one swatch.
       const key = (Math.round(r / 8) * 8) * 65536 + (Math.round(g / 8) * 8) * 256 + Math.round(b / 8) * 8;
       const existing = counts.get(key);
@@ -447,6 +536,29 @@ function measurePaintSwatches(scene: THREE.Object3D): Swatch[] {
     picked.push(entry.swatch);
   }
   return picked;
+}
+
+/**
+ * Exact palette colours the model's lamp faces sample (white head lamps, red
+ * tail lamps, amber indicators). Repainting must leave these untouched.
+ */
+function measureLampSwatches(scene: THREE.Object3D, palette: PaletteSampler | null): Swatch[] {
+  if (!palette) return [];
+  const seen = new Map<string, Swatch>();
+  scene.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const uv = mesh.geometry.getAttribute('uv');
+    if (!uv) return;
+    const step = Math.max(1, Math.floor(uv.count / 2000));
+    for (let i = 0; i < uv.count; i += step) {
+      const [r, g, b] = palette.sample(uv.getX(i), uv.getY(i));
+      if (!isLampColour([r, g, b])) continue;
+      const key = `${r},${g},${b}`;
+      if (!seen.has(key)) seen.set(key, { r, g, b });
+    }
+  });
+  return [...seen.values()];
 }
 
 function extractPalette(scene: THREE.Object3D): void {
@@ -475,10 +587,60 @@ async function loadModel(id: RoadCarModelId): Promise<void> {
     const scene = gltf.scene;
     scene.updateMatrixWorld(true);
     extractPalette(scene);
-    const template = measureTemplate(scene, false);
+
+    // Lamp handling (see RoadCarLamps.ts): restore modelled asymmetry, then
+    // build brake/reverse overlays from the model's own tail lamp faces.
+    const paletteImage = findPaletteImage(scene);
+    const palette = paletteImage ? createPaletteSampler(paletteImage) : null;
+    const lampSwatches = measureLampSwatches(scene, palette);
+    let lampReport: LampSymmetryReport | null = null;
+    let lampTwinTriangles: readonly LampTriangle[] = [];
+    let brakeOverlay: THREE.Group | null = null;
+    let reverseOverlay: THREE.Group | null = null;
+    const yaw = computeYaw(scene);
+    const forward = forwardForYaw(yaw);
+    if (palette) {
+      // Repair modelled asymmetry (inward-wound / missing lamps on one side).
+      // The brake/reverse overlays are built in the next step (mevcut kutu
+      // overlay korunuyor), so this commit only fixes lamp VISIBILITY.
+      lampReport = repairLampSymmetry(scene, palette, forward);
+      // Faces the authored model winds inward (hidden by culling), including
+      // the grey lens inserts that are not lamp-coloured. Corners that were
+      // repaired are skipped: their fragments are replaced by the mirror set.
+      const repaired = new Set(lampReport.repairedCorners);
+      const inward = collectInwardFacesInLampRegions(
+        scene,
+        palette,
+        lampReport.triangles,
+        forward,
+      ).filter((triangle) => !repaired.has(`${triangle.end}-${triangle.kind}-${triangle.side}`));
+      // Draw the repaired mirrors too, so a one-sided fragment becomes a full
+      // lamp on both sides.
+      lampTwinTriangles = [...inward, ...lampReport.mirrored];
+      scene.updateMatrixWorld(true);
+    }
+
+    const template = measureTemplate(scene, false, {
+      brakeOverlay,
+      reverseOverlay,
+      lampReport,
+      palette,
+      lampSwatches,
+      lampTriangles: lampReport?.triangles ?? [],
+      lampTwinTriangles: lampTwinTriangles,
+    });
+
+    // Parent the overlays INSIDE the template scene AFTER measuring, so they
+    // never affect the footprint/bounds. Every clone then carries them at the
+    // right model-space position (hidden until the car brakes).
+    if (brakeOverlay) scene.add(brakeOverlay);
+    if (reverseOverlay) scene.add(reverseOverlay);
+    scene.updateMatrixWorld(true);
     templates.set(id, template);
     console.info(
-      `[road-car] ${id}: yaw=${template.yaw.toFixed(2)} swatches=${template.paintSwatches.length} size=${template.size.x.toFixed(2)}x${template.size.y.toFixed(2)}x${template.size.z.toFixed(2)}`,
+      `[road-car] ${id}: yaw=${template.yaw.toFixed(2)} swatches=${template.paintSwatches.length} size=${template.size.x.toFixed(2)}x${template.size.y.toFixed(2)}x${template.size.z.toFixed(2)}` +
+        ` lamps(groups=${lampReport?.repairedGroups ?? 0} mirrored=${lampReport?.addedTriangles ?? 0})` +
+        ` brakeOverlay=${brakeOverlay ? 'yes' : 'no'} reverseOverlay=${reverseOverlay ? 'yes' : 'no'}`,
     );
   } catch (error) {
     console.warn(`[road-car] "${url ?? id}" failed to load, using primitive`, error);
@@ -806,49 +968,24 @@ export interface RoadCarInstance {
 }
 
 // --- shared light assets ----------------------------------------------------
-// One geometry/material set for every car: per-car meshes only hold transforms,
-// so switching levels never leaks GPU memory (released on level dispose and
-// recreated lazily by the next level).
+// The lamp materials live in `RoadCarLamps.ts` (shape-accurate overlays); this
+// module only owns their lifecycle so switching levels never leaks GPU memory.
 
-interface LightAssets {
-  geometry: THREE.BoxGeometry;
-  brake: THREE.MeshBasicMaterial;
-  reverse: THREE.MeshBasicMaterial;
-  glow: THREE.MeshBasicMaterial;
-}
-
-let lightAssets: LightAssets | null = null;
-
-function getLightAssets(): LightAssets {
-  if (!lightAssets) {
-    const brake = new THREE.MeshBasicMaterial({ color: 0xff1a1a });
-    brake.name = 'road-car-brake-light';
-    const reverse = new THREE.MeshBasicMaterial({ color: 0xf6f6f0 });
-    reverse.name = 'road-car-reverse-light';
-    const glow = new THREE.MeshBasicMaterial({
-      color: 0xff3b3b,
-      transparent: true,
-      opacity: 0.45,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    });
-    glow.name = 'road-car-brake-glow';
-    lightAssets = { geometry: new THREE.BoxGeometry(1, 1, 1), brake, reverse, glow };
-  }
-  return lightAssets;
+/** Box geometry used by the legacy brake/reverse overlay (shared, disposed). */
+let boxLampGeometry: THREE.BoxGeometry | null = null;
+function getBoxLampGeometry(): THREE.BoxGeometry {
+  boxLampGeometry ??= new THREE.BoxGeometry(1, 1, 1);
+  return boxLampGeometry;
 }
 
 /**
- * Releases the shared light geometry/materials. Called when a road level is
- * disposed; the next level recreates them lazily.
+ * Releases the shared lamp materials. Called when a road level is disposed;
+ * the next level recreates them lazily.
  */
 export function disposeRoadCarSharedAssets(): void {
-  if (!lightAssets) return;
-  lightAssets.geometry.dispose();
-  lightAssets.brake.dispose();
-  lightAssets.reverse.dispose();
-  lightAssets.glow.dispose();
-  lightAssets = null;
+  disposeOverlayMaterials();
+  boxLampGeometry?.dispose();
+  boxLampGeometry = null;
 }
 
 /**
@@ -870,6 +1007,9 @@ function mergeModelByMaterial(model: THREE.Object3D): THREE.BufferGeometry[] {
     if ((object as unknown as THREE.InstancedMesh).isInstancedMesh) return;
     if (Array.isArray(mesh.material)) return;
     if (mesh.morphTargetInfluences && mesh.morphTargetInfluences.length) return;
+    // Lamp overlays and the double-sided lamp twin must stay separate (the
+    // overlays are toggled; the twin has its own DoubleSide material).
+    if (/^road-car-(brake|reverse|lamp-faces)/.test(mesh.name)) return;
     meshes.push(mesh);
   });
   if (meshes.length < 2) return [];
@@ -980,7 +1120,7 @@ export class RoadCarFactory {
     if (options.isPlayer) bodyColor.offsetHSL(0, 0.05, 0.06);
     const palette =
       template.paintSwatches.length > 0 && !template.isPlaceholder
-        ? recolorPalette(`#${bodyColor.getHexString()}`, template.paintSwatches)
+        ? recolorPalette(`#${bodyColor.getHexString()}`, template.paintSwatches, template.lampSwatches)
         : null;
 
     const bodyMat = new THREE.MeshStandardMaterial({
@@ -996,17 +1136,41 @@ export class RoadCarFactory {
       metalness: 0.65,
     });
     glassMat.name = 'road-car-glass';
-    const materials = [bodyMat, glassMat];
+    const materials: THREE.Material[] = [bodyMat, glassMat];
 
     model.traverse((object) => {
       const mesh = object as THREE.Mesh;
       if (!mesh.isMesh) return;
+      // Lamp overlays keep their own unlit materials (they are children of the
+      // cloned template scene). Repainting them with bodyMat would turn the
+      // brake lamp into a white body panel.
+      if (/^road-car-(brake|reverse)/.test(mesh.name)) return;
       const source = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       const isWindow = source.some((material) => /window/i.test(material?.name ?? ''));
       mesh.material = isWindow ? glassMat : bodyMat;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
     });
+
+    // Lamp faces as a DOUBLE-SIDED twin (fixes inward-wound lamps, e.g. the
+    // left head lamp of SPORT_CAR_01). It UNLIT-samples the same palette map,
+    // so both sides show the lamp's authored colour at the same brightness -
+    // a lit material would render the inward-wound side darker than the twin.
+    if (template.lampTwinTriangles.length > 0) {
+      const twinMaterial = new THREE.MeshBasicMaterial({
+        map: bodyMat.map,
+        side: THREE.DoubleSide,
+      });
+      twinMaterial.name = 'road-car-lamp-face-material';
+      const twin = buildLampFaceTwin(template.lampTwinTriangles, twinMaterial);
+      if (twin) {
+        materials.push(twinMaterial);
+        twin.name = 'road-car-lamp-faces';
+        model.add(twin);
+      } else {
+        twinMaterial.dispose();
+      }
+    }
 
     // Task 7: static cars (parked/traffic) collapse to 2 draw calls here.
     const mergedGeometries = options.mergeStatic ? mergeModelByMaterial(model) : [];
@@ -1034,51 +1198,37 @@ export class RoadCarFactory {
     }
 
 
-    // --- brake / reverse light overlays (player car) ----------------------
-    // Positions/sizes are authored in final world units and divided by the
-    // non-uniform root scale, so all six models get lights in the same spot:
-    // rear face = -X end, height ~60% of the body, sides ~±32% width.
+    // --- brake / reverse lamps (player car) -------------------------------
+    // STEP 1 (this commit): lamp visibility/symmetry is fixed above; the
+    // brake/reverse overlays keep the previous box implementation so the two
+    // fixes stay in separate commits.
     let lights: RoadCarLights | null = null;
     if (options.withLights) {
-      const assets = getLightAssets();
+      const brakeVisible: THREE.Object3D[] = [];
+      const reverseVisible: THREE.Object3D[] = [];
       const group = new THREE.Group();
       group.name = 'road-car-lights';
-
       const rearX = -CAR_LENGTH / 2 + 0.14;
       const lightY = naturalHeight * 0.6;
       const halfW = CAR_WIDTH * 0.32;
-      const brakeVisible: THREE.Object3D[] = [];
-      const reverseVisible: THREE.Object3D[] = [];
-
+      const boxGeometry = getBoxLampGeometry();
+      const assets = getOverlayMaterials();
       for (const side of [-1, 1]) {
-        const brake = new THREE.Mesh(assets.geometry, assets.brake);
+        const brake = new THREE.Mesh(boxGeometry, assets.brake);
         brake.scale.set(0.09 / scaleX, 0.17 / scaleY, 0.3 / scaleZ);
         brake.position.set(rearX / scaleX, lightY / scaleY, (side * halfW) / scaleZ);
         brake.visible = false;
         group.add(brake);
         brakeVisible.push(brake);
 
-        const glow = new THREE.Mesh(assets.geometry, assets.glow);
-        glow.scale.set(0.05 / scaleX, 0.27 / scaleY, 0.44 / scaleZ);
-        glow.position.set((rearX - 0.04) / scaleX, lightY / scaleY, (side * halfW) / scaleZ);
-        glow.visible = false;
-        group.add(glow);
-        brakeVisible.push(glow);
-
-        const reverse = new THREE.Mesh(assets.geometry, assets.reverse);
+        const reverse = new THREE.Mesh(boxGeometry, assets.reverse);
         reverse.scale.set(0.07 / scaleX, 0.11 / scaleY, 0.17 / scaleZ);
-        reverse.position.set(
-          rearX / scaleX,
-          (naturalHeight * 0.48) / scaleY,
-          (side * halfW * 0.52) / scaleZ,
-        );
+        reverse.position.set(rearX / scaleX, (naturalHeight * 0.48) / scaleY, (side * halfW * 0.52) / scaleZ);
         reverse.visible = false;
         group.add(reverse);
         reverseVisible.push(reverse);
       }
-
       root.add(group);
-
       let lastBrake = false;
       let lastReverse = false;
       lights = {
