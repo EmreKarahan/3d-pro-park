@@ -51,6 +51,20 @@ export const tr: TranslationTree = {
       settings: 'Ayarlar',
     },
   },
+  welcome: {
+    eyebrow: 'PARK SİMÜLATÖRÜ',
+    title: '3D Pro Park',
+    // Brand wordmark: identical in every language.
+    wordmarkLead: '3D ',
+    wordmarkAccent: 'Pro',
+    wordmarkTail: ' Park',
+    message: 'Hoş geldin!',
+    subtitle: 'Bölüm seç, aracı park et, yıldız kazan.',
+    play: 'Oyuna Gir',
+    playAria: 'Oyunu başlat',
+    settings: 'Ayarlar',
+    loading: 'Yükleniyor…',
+  },
   levels: {
     hint: 'Bir bölümü bitirince sıradaki açılır (en az 1 yıldız). Yıldızlar en iyi derecene göre saklanır.',
   },

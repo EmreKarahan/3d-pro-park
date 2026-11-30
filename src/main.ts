@@ -12,6 +12,7 @@ import { LocalProgressService } from './progression/LocalProgressService';
 import { levelIdFor } from './progression/UnlockManager';
 import { GameMenu } from './ui/GameMenu';
 import { OrientationGate } from './ui/OrientationGate';
+import { WelcomeScreen } from './ui/WelcomeScreen';
 import { ensureResponsiveStyles } from './ui/responsiveStyles';
 import { vehicleRegistry } from './garage/VehicleRegistry';
 import { audioSystem, type AudioSystem } from './audio/AudioSystem';
@@ -172,7 +173,8 @@ async function boot(): Promise<void> {
     maxPixelRatio: APP_CONFIG.MAX_PIXEL_RATIO,
     antialias: true,
     shadows: true,
-    autoStart: true,
+    // The welcome screen is shown first: the loop only starts on "Play".
+    autoStart: false,
     vehicleId: initialVehicleId,
     vehicleColor: initialVehicleColor,
   });
@@ -324,6 +326,11 @@ async function boot(): Promise<void> {
   const updateStatus = (): void => {
     if (statusEl) statusEl.textContent = '';
   };
+
+  /** Which shell screen is up. The game loop only runs while `'game'`. */
+  type AppScreen = 'welcome' | 'menu' | 'game';
+  let screen: AppScreen = 'welcome';
+
   const menu = new GameMenu({
     root: uiRoot,
     progress,
@@ -332,6 +339,9 @@ async function boot(): Promise<void> {
     currentVehicleId: initialVehicleId,
     actions: {
       onPlay: (levelId) => {
+        // Selecting a level enters the game; the menu's own close() then
+        // resumes the loop (see onVisibilityChange below).
+        screen = 'game';
         void playLevel(levelId);
       },
       onVehicleSelect: async (vehicleId, color) => {
@@ -352,10 +362,32 @@ async function boot(): Promise<void> {
           engine.stop();
           audioSystem.stopHorn();
           audioSystem.updateBrake(0, false);
-        } else if (!engine.isDisposed) {
-          engine.start();
+          return;
         }
+        if (screen === 'game' && !engine.isDisposed) {
+          engine.start();
+          return;
+        }
+        // Level select / settings closed without picking a level: go home.
+        // The loop stays stopped (no physics, no audio on the welcome screen).
+        screen = 'welcome';
+        welcome.show();
       },
+    },
+  });
+
+  // --- welcome (home) screen -----------------------------------------------
+  const welcome = new WelcomeScreen({
+    root: uiRoot,
+    onPlay: () => {
+      welcome.hide();
+      screen = 'menu';
+      menu.open('levels');
+    },
+    onSettings: () => {
+      welcome.hide();
+      screen = 'menu';
+      menu.open('settings');
     },
   });
 
@@ -365,10 +397,10 @@ async function boot(): Promise<void> {
   const orientationGate = new OrientationGate({
     engine: {
       stop: () => {
-        if (!menu.isOpen) engine.stop();
+        if (!menu.isOpen && screen === 'game') engine.stop();
       },
       start: () => {
-        if (!menu.isOpen && !engine.isDisposed) engine.start();
+        if (!menu.isOpen && screen === 'game' && !engine.isDisposed) engine.start();
       },
       get isDisposed() {
         return engine.isDisposed;
@@ -506,16 +538,20 @@ async function boot(): Promise<void> {
   // --- go ------------------------------------------------------------------
   updateStatus();
   menu.setCurrentLevel(currentLevelId);
-  await engine.loadLevel(currentLevelId);
 
-  // Desktop convenience: the menu is one key press away; on touch devices the
-  // HUD "Menü" button is the primary entry point.
-  menu.open();
+  // Welcome first: the screen appears immediately and the level preloads in
+  // the background, so "Play" is instant. The loop is NOT running yet.
+  welcome.show();
+  welcome.setBusy(true);
+  void engine.loadLevel(currentLevelId).finally(() => {
+    if (!engine.isDisposed) welcome.setBusy(false);
+  });
 
   window.addEventListener(
     'pagehide',
     () => {
       clearAdvance();
+      welcome.dispose();
       menu.dispose();
       orientationGate.dispose();
       offLanguageChange();
@@ -529,6 +565,7 @@ async function boot(): Promise<void> {
 
   (globalThis as { __parkEngine?: GameEngine }).__parkEngine = engine;
   (globalThis as { __parkMenu?: GameMenu }).__parkMenu = menu;
+  (globalThis as { __parkWelcome?: WelcomeScreen }).__parkWelcome = welcome;
   // Debug/verification hook: switch language from the console or Playwright
   // without loading a second copy of the i18n module.
   (globalThis as { __parkI18n?: unknown }).__parkI18n = {
