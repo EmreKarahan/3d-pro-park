@@ -25,6 +25,8 @@ export interface GameMenuActions {
   onSettingsChange(settings: Readonly<GameSettings>): void;
   /** Menu opened/closed (used to pause/resume the loop). */
   onVisibilityChange(open: boolean): void;
+  /** "Home" requested from the level select (back to the welcome screen). */
+  onHome?(): void;
   /** Current custom paint for the selected car (null = model default). */
   getVehicleColor?(): string | null;
 }
@@ -74,6 +76,7 @@ export class GameMenu {
   private readonly hudStarsEl: HTMLElement;
   private readonly menuButton: HTMLButtonElement;
   private readonly closeButton: HTMLButtonElement;
+  private readonly homeButton: HTMLButtonElement;
   private readonly offLanguageChange: () => void;
 
   private tab: MenuTab = 'levels';
@@ -140,8 +143,23 @@ export class GameMenu {
     close.addEventListener('click', () => this.close());
     this.closeButton = close;
 
+    // "Home" (back to the welcome screen) — level select reached from the
+    // in-game menu otherwise has no way back to the title screen.
+    const home = document.createElement('button');
+    home.type = 'button';
+    home.className = 'park-menu__home';
+    home.setAttribute('aria-label', t('menu.homeAria'));
+    home.title = t('menu.homeAria');
+    home.textContent = t('menu.home');
+    home.addEventListener('click', () => this.options.actions.onHome?.());
+    this.homeButton = home;
+
+    const headActions = document.createElement('div');
+    headActions.className = 'park-menu__head-actions';
+    headActions.append(home, close);
+
     head.appendChild(this.titleEl);
-    head.appendChild(close);
+    head.appendChild(headActions);
 
     this.tabsEl = document.createElement('div');
     this.tabsEl.className = 'park-menu__tabs';
@@ -183,6 +201,9 @@ export class GameMenu {
     this.offLanguageChange = onLanguageChange(() => {
       this.menuButton.textContent = t('hud.menu');
       this.closeButton.setAttribute('aria-label', t('menu.closeAria'));
+      this.homeButton.textContent = t('menu.home');
+      this.homeButton.setAttribute('aria-label', t('menu.homeAria'));
+      this.homeButton.title = t('menu.homeAria');
       this.titleEl.textContent = t('menu.title');
       this.renderTabs();
       this.renderBody();

@@ -125,6 +125,27 @@ export const MENU_STYLES = `
   font-weight: 800;
   letter-spacing: 0.02em;
 }
+.park-menu__head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+.park-menu__home {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+  color: #cfdcea;
+  font-size: clamp(12px, 2.4vmin, 13px);
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+  white-space: nowrap;
+}
+.park-menu__home:active { transform: scale(0.96); }
 .park-menu__close {
   width: 44px;
   height: 44px;

@@ -383,6 +383,14 @@ async function boot(): Promise<void> {
       onSettingsChange: (next) => {
         settingsApplier.apply(next);
       },
+      onHome: () => {
+        // Set the screen BEFORE closing: close() resumes the loop when the
+        // shell thinks it is returning to gameplay.
+        screen = 'welcome';
+        menu.close();
+        engine.stop();
+        welcome.show();
+      },
       onVisibilityChange: (open) => {
         if (open) {
           clearAdvance();

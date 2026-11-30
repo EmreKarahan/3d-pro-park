@@ -45,6 +45,8 @@ export const tr: TranslationTree = {
     },
     close: 'Menüyü kapat',
     closeAria: 'Menüyü kapat',
+    home: '‹ Ana ekran',
+    homeAria: 'Ana ekrana dön',
     headings: {
       levels: 'Bölüm Seç',
       garage: 'Garaj',

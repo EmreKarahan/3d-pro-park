@@ -47,6 +47,8 @@ export const en: TranslationTree = {
     },
     close: 'Close menu',
     closeAria: 'Close menu',
+    home: '‹ Home',
+    homeAria: 'Back to the home screen',
     headings: {
       levels: 'Select Level',
       garage: 'Garage',
