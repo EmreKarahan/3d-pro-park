@@ -307,6 +307,39 @@ export const MENU_STYLES = `
 }
 .park-setting__label { font-size: clamp(12px, 2.6vmin, 13px); font-weight: 650; }
 .park-setting__hint { font-size: 12px; color: #93a3b4; margin-top: 2px; }
+
+/* Language picker (segmented buttons, >=44px targets, wraps on narrow screens). */
+.park-langs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+}
+.park-lang {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.08);
+  color: #e9eff7;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+  white-space: nowrap;
+}
+.park-lang[aria-pressed="true"] {
+  background: rgba(255, 107, 53, 0.24);
+  border-color: rgba(255, 107, 53, 0.75);
+  color: #ffd9c6;
+}
+.park-lang:active { transform: scale(0.97); }
+@media (max-width: 420px) {
+  .park-setting--lang { flex-wrap: wrap; row-gap: 8px; }
+  .park-langs { width: 100%; justify-content: flex-start; }
+  .park-lang { flex: 1 1 auto; }
+}
 .park-toggle {
   min-width: 62px;
   min-height: 44px;

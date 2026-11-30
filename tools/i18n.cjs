@@ -130,8 +130,26 @@ async function openApp(browser, { storeLanguage } = {}) {
     const { page, errors } = await openApp(browser);
     await page.evaluate(() => window.__parkMenu.open('settings'));
     await sleep(300);
-    // The picker lands in the next commit; the hook is the public API.
-    await page.evaluate(() => window.__parkI18n.setLanguage('tr'));
+    // The Turkish row must be tappable at >=44px and visible on a 360px-tall
+    // landscape phone without scrolling.
+    const pickerBox = await page.evaluate(() => {
+      const button = document.querySelector('.park-lang[data-lang="tr"]');
+      const body = document.querySelector('.park-menu__body');
+      if (!button || !body) return null;
+      const rect = button.getBoundingClientRect();
+      const bodyRect = body.getBoundingClientRect();
+      return {
+        height: rect.height,
+        width: rect.width,
+        inView: rect.top >= bodyRect.top - 1 && rect.bottom <= bodyRect.bottom + 1,
+      };
+    });
+    record(
+      'picker: Turkish button >=44px and in view',
+      !!pickerBox && pickerBox.height >= 43.5 && pickerBox.inView,
+      JSON.stringify(pickerBox),
+    );
+    await page.click('.park-lang[data-lang="tr"]');
     await sleep(400);
     const ui = await page.evaluate(READ_UI);
     record('switch: html lang=tr', ui.htmlLang === 'tr', ui.htmlLang);
@@ -162,7 +180,9 @@ async function openApp(browser, { storeLanguage } = {}) {
     record('reload: stays Turkish', afterReload.htmlLang === 'tr' && afterReload.menuButton === '☰ Menü', `${afterReload.htmlLang}/${afterReload.menuButton}`);
 
     // Back to English.
-    await page.evaluate(() => window.__parkI18n.setLanguage('en'));
+    await page.evaluate(() => window.__parkMenu.open('settings'));
+    await sleep(350);
+    await page.click('.park-lang[data-lang="en"]');
     await sleep(350);
     const back = await page.evaluate(READ_UI);
     record('switch back to English', back.htmlLang === 'en' && back.menuButton === '☰ Menu', `${back.htmlLang}/${back.menuButton}`);

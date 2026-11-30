@@ -84,6 +84,8 @@ export const tr: TranslationTree = {
     vibrationHint: 'Destekleyen cihazlarda geri bildirim',
     reset: 'Ayarları sıfırla',
     offline: 'Ayarlar cihazda saklanır (offline).',
+    language: 'Dil',
+    languageHint: 'Arayüz dili',
   },
   crash: {
     generic: 'ÇARPTIN!',

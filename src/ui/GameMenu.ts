@@ -4,7 +4,7 @@ import type { VehicleDef } from '../content/cars/types';
 import type { LevelRecord, LocalProgressService } from '../progression/LocalProgressService';
 import { GarageScreen } from '../garage/GarageScreen';
 import { vehicleRegistry } from '../garage/VehicleRegistry';
-import { onLanguageChange, t } from '../i18n';
+import { onLanguageChange, getLanguage, LANGUAGE_INFO, setLanguage, t } from '../i18n';
 import { MENU_STYLE_ID, MENU_STYLES } from './menuStyles';
 
 /**
@@ -366,6 +366,10 @@ export class GameMenu {
     const list = document.createElement('div');
     list.className = 'park-settings';
 
+    // Language picker first: it must be reachable on a 360px-tall landscape
+    // phone without scrolling, and it is the setting players look for most.
+    list.appendChild(this.languageRow());
+
     list.appendChild(
       this.settingRow(t('settings.muted'), t('settings.mutedHint'), settings.sound.muted, (next) =>
         this.applySetting('sound.muted', next),
@@ -458,6 +462,53 @@ export class GameMenu {
     hint.className = 'park-hint';
     hint.textContent = t('settings.offline');
     this.bodyEl.appendChild(hint);
+  }
+
+  /**
+   * "Language / Dil" row: one button per supported language, labelled in that
+   * language. Selecting one applies it instantly (the language-change
+   * subscription repaints every open screen) and persists it.
+   */
+  private languageRow(): HTMLElement {
+    const row = document.createElement('div');
+    row.className = 'park-setting park-setting--lang';
+
+    const text = document.createElement('div');
+    const labelEl = document.createElement('div');
+    labelEl.className = 'park-setting__label';
+    labelEl.textContent = t('settings.language');
+    const hintEl = document.createElement('div');
+    hintEl.className = 'park-setting__hint';
+    hintEl.textContent = t('settings.languageHint');
+    text.appendChild(labelEl);
+    text.appendChild(hintEl);
+
+    const group = document.createElement('div');
+    group.className = 'park-langs';
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', t('settings.language'));
+    const current = getLanguage();
+    for (const info of LANGUAGE_INFO) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'park-lang';
+      button.dataset['lang'] = info.code;
+      button.setAttribute('aria-pressed', info.code === current ? 'true' : 'false');
+      button.textContent = info.label;
+      button.addEventListener('click', () => {
+        setLanguage(info.code);
+        // Re-render happens through the language subscription; this keeps the
+        // pressed state correct even if the language is already active.
+        for (const node of group.querySelectorAll<HTMLElement>('.park-lang')) {
+          node.setAttribute('aria-pressed', node.dataset['lang'] === info.code ? 'true' : 'false');
+        }
+      });
+      group.appendChild(button);
+    }
+
+    row.appendChild(text);
+    row.appendChild(group);
+    return row;
   }
 
   private settingRow(

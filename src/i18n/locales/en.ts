@@ -68,8 +68,7 @@ export const en: TranslationTree = {
     meta: '{length} m long · {width} m wide · {feel}',
   },
   settings: {
-    muted: 'Sound',
-    mutedHint: 'Mute / unmute all audio',
+    muted: 'Sound',    mutedHint: 'Mute / unmute all audio',
     volume: 'Volume',
     volumeHint: 'Master volume',
     quality: 'High quality',
@@ -86,6 +85,8 @@ export const en: TranslationTree = {
     vibrationHint: 'Haptic feedback where supported',
     reset: 'Reset settings',
     offline: 'Settings are saved on this device (offline).',
+    language: 'Language',
+    languageHint: 'Interface language',
   },
   crash: {
     generic: 'CRASH!',
