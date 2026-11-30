@@ -33,14 +33,14 @@ describe('vehicle registry', () => {
       expect(ids.has(vehicle.id)).toBe(false);
       ids.add(vehicle.id);
 
-      expect(vehicle.name.length).toBeGreaterThan(2);
+      expect(vehicle.nameKey).toMatch(/^vehicle\.[a-z0-9_]+\.name$/);
       expect(vehicle.modelUrl.startsWith('/assets/')).toBe(true);
       expect(vehicle.bodyMeshName.length).toBeGreaterThan(2);
       expect(vehicle.lengthM).toBeGreaterThan(1);
       expect(vehicle.lengthM).toBeLessThan(12);
       expect(vehicle.widthM).toBeGreaterThan(0.8);
       expect(vehicle.widthM).toBeLessThan(4);
-      expect(vehicle.feel.length).toBeGreaterThan(2);
+      expect(vehicle.feelKey).toMatch(/^vehicle\.[a-z0-9_]+\.feel$/);
       expect(vehicle.defaultColor).toMatch(/^#[0-9a-fA-F]{6}$/);
       expect(vehicle.colors.length).toBeGreaterThan(0);
       for (const color of vehicle.colors) expect(color).toMatch(/^#[0-9a-fA-F]{6}$/);

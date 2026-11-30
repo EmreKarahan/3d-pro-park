@@ -16,6 +16,7 @@ export {
 } from '../street/streetConstants';
 
 import { LEVELS } from '../street/levelsData';
+import { t } from '../../i18n';
 import type {
   StreetMover,
   StreetParkedCar,
@@ -37,7 +38,8 @@ export interface RoadTarget extends RoadStart {
 }
 
 export interface RoadLevel {
-  name: string;
+  /** i18n key of the visible title, e.g. `level.7.name`. */
+  nameKey: string;
   parTime: number;
   start: RoadStart;
   target: RoadTarget;
@@ -65,7 +67,7 @@ export function roadIndexFromId(levelId: string): number | null {
 export function roadLevelAt(index: number): RoadLevel {
   const source = RAW[Math.min(RAW.length - 1, Math.max(0, index))] as RoadLevel;
   return {
-    name: source.name,
+    nameKey: source.nameKey ?? `level.${Math.max(1, Math.min(RAW.length, index + 1))}.name`,
     parTime: source.parTime ?? 30,
     start: { ...source.start },
     target: { ...source.target },
@@ -88,7 +90,13 @@ export function roadLevelFromId(levelId: string): { index: number; level: RoadLe
   return { index, level: roadLevelAt(index) };
 }
 
-/** Turkish display name for a 1-based level index ('' when out of range). */
+/** i18n key of a 1-based level title (`level.<n>.name`). */
+export function roadLevelNameKey(index: number): string {
+  return (RAW[index - 1] as RoadLevel | undefined)?.nameKey ?? `level.${index}.name`;
+}
+
+/** Localised display name for a 1-based level index ('' when out of range). */
 export function roadLevelName(index: number): string {
-  return RAW[index - 1]?.name ?? '';
+  if (index < 1 || index > RAW.length) return '';
+  return t(roadLevelNameKey(index));
 }

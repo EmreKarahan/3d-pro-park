@@ -15,26 +15,26 @@ function makeRegistry(): VehicleRegistry {
   const defs: VehicleDefinition[] = [
     {
       id: 'alpha',
-      name: 'Alpha',
+      nameKey: 'vehicle.alpha.name',
       modelUrl: '/assets/models/cars/FREE_CAR_01.glb',
       bodyMeshName: 'car_body',
       wheelNames: { fl: 'wheel_fl', fr: 'wheel_fr', rl: 'wheel_bl', rr: 'wheel_br' },
       lengthM: 4,
       widthM: 2,
-      feel: 'test',
+      feelKey: 'vehicle.feel.test',
       defaultColor: '#111111',
       colors: ['#111111', '#222222'],
       order: 1,
     },
     {
       id: 'beta',
-      name: 'Beta',
+      nameKey: 'vehicle.beta.name',
       modelUrl: '/assets/models/cars/FREE_TRUCK_01.glb',
       bodyMeshName: 'truck_body',
       wheelNames: { fl: 'wheel_fl', fr: 'wheel_fr', rl: 'wheel_bl', rr: 'wheel_br' },
       lengthM: 7,
       widthM: 3,
-      feel: 'test',
+      feelKey: 'vehicle.feel.test',
       defaultColor: '#333333',
       colors: ['#333333'],
       order: 2,
@@ -59,7 +59,7 @@ describe('garage module API', () => {
     expect(registry.getColor()).toBe('#111111');
     expect(registry.getColor('beta')).toBe('#333333');
     registry.step(1);
-    expect(registry.getSelected().name).toBe('Beta');
+    expect(registry.getSelected().nameKey).toBe('vehicle.beta.name');
   });
 
   it('notifies on select and colour with the registry vehicle', () => {

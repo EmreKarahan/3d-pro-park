@@ -96,7 +96,7 @@ function arena(kind: 'wall' | 'barrier' | 'parked' | 'mover' | 'cone'): RoadLeve
     { x: 970, y: 0, w: 30, h: 600 },
   ];
   const level: RoadLevel = {
-    name: 'matrix arena',
+    nameKey: 'level.1.name',
     parTime: 60,
     start: { x: 200, y: 300, angle: 0 },
     target: { x: 800, y: 500, angle: 0, w: 80, h: 50, tolD: 10, tolA: 0.2 },

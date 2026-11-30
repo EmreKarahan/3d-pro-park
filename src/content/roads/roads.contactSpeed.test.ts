@@ -168,7 +168,7 @@ describe('road levels: planner solutions stay crash-free at the new threshold', 
       const level = roadLevelAt(i);
       const path = solve(level);
       if (!path) {
-        unsolvable.push(`#${i + 1} ${level.name}`);
+        unsolvable.push(`#${i + 1} ${level.nameKey}`);
         continue;
       }
       const boxes: Array<{ x: number; y: number; w: number; h: number; angle: number }> = [];

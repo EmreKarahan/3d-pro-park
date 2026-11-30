@@ -17,8 +17,8 @@ export interface VehicleWheelNames {
 export interface VehicleDefinition {
   /** Stable id used by storage, engine and the registry. */
   id: string;
-  /** Display name (Turkish UI). */
-  name: string;
+  /** i18n key of the display name (`vehicle.<id>.name`). */
+  nameKey: string;
   /** GLB path under `public/` (leading slash). */
   modelUrl: string;
   /**
@@ -30,8 +30,8 @@ export interface VehicleDefinition {
   /** Real-world dimensions in metres (shown in the garage + docs). */
   lengthM: number;
   widthM: number;
-  /** One-line driving character. */
-  feel: string;
+  /** i18n key of the one-line driving character (`vehicle.<id>.feel`). */
+  feelKey: string;
   defaultColor: string;
   /** Paint palette offered for this car. */
   colors: readonly string[];

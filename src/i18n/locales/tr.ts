@@ -1,4 +1,5 @@
 import type { TranslationTree } from '../types';
+import { TR_LEVEL_NAMES, levelNameTree } from './levelNames';
 
 /**
  * Turkish dictionary.
@@ -23,6 +24,7 @@ export const tr: TranslationTree = {
       one: '{n} bölüm kaldı',
       other: '{n} bölüm kaldı',
     },
+    ...levelNameTree(TR_LEVEL_NAMES),
   },
   hud: {
     level: 'Bölüm {n}/{total}',
@@ -115,5 +117,19 @@ export const tr: TranslationTree = {
   boot: {
     containerMissing: 'Hata: sahne kapsayıcısı bulunamadı',
     loadFailed: 'Sahne yüklenemedi',
+  },
+  cameraModes: {
+    follow: 'Takip kamerası',
+    topOverview: 'Kuş bakışı · genel',
+    topCarRelative: 'Kuş bakışı · araç yönlü',
+    isometric: 'İzometrik',
+  },
+  vehicle: {
+    sport: { name: 'Spor Coupe', feel: 'Çok hızlı · keskin direksiyon' },
+    compact: { name: 'Kompakt Sedan', feel: 'Dengeli · kolay park' },
+    suv4: { name: '4 Kapı SUV', feel: 'Geniş · orta çeviklik' },
+    suv2: { name: '2 Kapı Arazi', feel: 'Kısa · çevik dönüş' },
+    pickup: { name: 'Kampüs Pickup', feel: 'Ağır · geniş gövde' },
+    truck: { name: 'Kargo Kamyonu', feel: 'En uzun · yavaş dönüş' },
   },
 };

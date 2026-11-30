@@ -15,7 +15,7 @@ import { OrientationGate } from './ui/OrientationGate';
 import { ensureResponsiveStyles } from './ui/responsiveStyles';
 import { vehicleRegistry } from './garage/VehicleRegistry';
 import { audioSystem, type AudioSystem } from './audio/AudioSystem';
-import { formatDuration, onLanguageChange, t } from './i18n';
+import { formatDuration, onLanguageChange, setLanguage, getLanguage, formatNumber, LANGUAGE_INFO, t } from './i18n';
 
 /**
  * App shell: engine + input + persistent progress + HUD/menu.
@@ -529,6 +529,17 @@ async function boot(): Promise<void> {
 
   (globalThis as { __parkEngine?: GameEngine }).__parkEngine = engine;
   (globalThis as { __parkMenu?: GameMenu }).__parkMenu = menu;
+  // Debug/verification hook: switch language from the console or Playwright
+  // without loading a second copy of the i18n module.
+  (globalThis as { __parkI18n?: unknown }).__parkI18n = {
+    t,
+    setLanguage,
+    getLanguage,
+    onLanguageChange,
+    formatNumber,
+    formatDuration,
+    LANGUAGE_INFO,
+  };
   (globalThis as { __parkOrientation?: OrientationGate }).__parkOrientation = orientationGate;
   (globalThis as { __parkProgress?: LocalProgressService }).__parkProgress = progress;
   (globalThis as { __parkAudio?: AudioSystem }).__parkAudio = audioSystem;

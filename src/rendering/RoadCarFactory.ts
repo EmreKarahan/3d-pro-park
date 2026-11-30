@@ -88,11 +88,12 @@ export function roadCarModelForVehicle(modelKey: string | undefined): RoadCarMod
 /** Garage metadata per authored model (sourced from the vehicle registry). */
 export interface RoadCarInfo {
   id: RoadCarModelId;
+  /** i18n key of the display name (`vehicle.<id>.name`). */
   label: string;
   /** Real model length/width in metres (from the vehicle definition). */
   length: number;
   width: number;
-  /** One-line driving character for the garage card. */
+  /** i18n key of the one-line driving character (`vehicle.<id>.feel`). */
   feel: string;
   /** Default paint used when the player has not chosen one. */
   paint: string;
@@ -115,10 +116,11 @@ export const ROAD_CAR_INFO: Readonly<Record<string, RoadCarInfo>> = Object.fromE
     vehicle.id,
     {
       id: vehicle.id,
-      label: vehicle.name,
+      // i18n KEYS (resolve with `t()` at render time, never at module load).
+      label: vehicle.nameKey,
       length: vehicle.lengthM,
       width: vehicle.widthM,
-      feel: vehicle.feel,
+      feel: vehicle.feelKey,
       paint: vehicle.defaultColor,
       silhouette: SILHOUETTES[vehicle.id] ?? 'hatch',
     } satisfies RoadCarInfo,

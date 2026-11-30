@@ -274,12 +274,12 @@ export class GarageScreen {
     const vehicle = this.registry.getVehicle(this.currentId);
     if (!vehicle) return;
     const selected = this.registry.getSelected();
-    if (this.nameEl) this.nameEl.textContent = vehicle.name;
+    if (this.nameEl) this.nameEl.textContent = t(vehicle.nameKey);
     if (this.metaEl) {
       this.metaEl.textContent = t('garage.meta', {
         length: formatNumber(vehicle.lengthM, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
         width: formatNumber(vehicle.widthM, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
-        feel: vehicle.feel,
+        feel: t(vehicle.feelKey),
       });
     }
     const isSelected = selected.id === vehicle.id && this.registry.getColor(vehicle.id) === this.previewColor;

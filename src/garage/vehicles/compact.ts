@@ -2,13 +2,13 @@ import type { VehicleDefinition } from './types';
 
 export const compact: VehicleDefinition = {
   id: 'compact',
-  name: 'Kompakt Sedan',
+  nameKey: 'vehicle.compact.name',
   modelUrl: '/assets/models/cars/FREE_CAR_01.glb',
   bodyMeshName: 'car_body',
   wheelNames: { fl: 'wheel_fl', fr: 'wheel_fr', rl: 'wheel_bl', rr: 'wheel_br' },
   lengthM: 3.46,
   widthM: 2.18,
-  feel: 'Dengeli · kolay park',
+  feelKey: 'vehicle.compact.feel',
   defaultColor: '#2ea44f',
   colors: [
     '#2ea44f',

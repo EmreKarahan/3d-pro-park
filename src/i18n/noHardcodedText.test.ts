@@ -7,7 +7,8 @@ import {
   scanSource,
   type HardcodedTextViolation,
 } from './scanHardcodedText';
-import { PENDING_CONTENT_FILES, isPendingContentFile } from './contentMigration';
+import { EN_LEVEL_NAMES, TR_LEVEL_NAMES } from './locales/levelNames';
+import { setLanguage, t } from './index';
 
 /**
  * "No hardcoded user-facing text" guard (task: extract every UI string).
@@ -82,29 +83,35 @@ describe('hardcoded-text scanner', () => {
 
 describe('source tree is i18n-clean', () => {
   it('has no hardcoded user-facing text outside the dictionaries', () => {
-    const blocking: HardcodedTextViolation[] = [];
+    const violations: HardcodedTextViolation[] = [];
     for (const file of walk(SRC_ROOT)) {
       if (isExcludedFile(file)) continue;
       const relativePath = relative(SRC_ROOT, file).replace(/\\/g, '/');
-      const found = scanSource(relativePath, readFileSync(file, 'utf8'));
-      for (const violation of found) {
-        if (!isPendingContentFile(relativePath)) blocking.push(violation);
-      }
+      violations.push(...scanSource(relativePath, readFileSync(file, 'utf8')));
     }
-    if (blocking.length > 0) {
+    if (violations.length > 0) {
       // eslint-disable-next-line no-console
-      console.error(blocking.map((v) => `${v.file}:${v.line} "${v.snippet}"`).join('\n'));
+      console.error(violations.map((v) => `${v.file}:${v.line} "${v.snippet}"`).join('\n'));
     }
-    expect(blocking).toEqual([]);
+    expect(violations).toEqual([]);
   });
 
-  it('the transitional content allowlist is exactly the known set', () => {
-    // Pinned so the allowlist cannot silently grow; the follow-up commit
-    // removes it together with the content strings.
-    expect(PENDING_CONTENT_FILES.map(String)).toEqual([
-      String(/(?:^|\/)content\/street\/levelsData\.ts$/),
-      String(/(?:^|\/)garage\/vehicles\/[a-z0-9]+\.ts$/),
-      String(/(?:^|\/)rendering\/RoadCameraRig\.ts$/),
-    ]);
+  it('every level and car has a name in both languages', () => {
+    expect(EN_LEVEL_NAMES).toHaveLength(50);
+    expect(TR_LEVEL_NAMES).toHaveLength(50);
+    for (const names of [EN_LEVEL_NAMES, TR_LEVEL_NAMES]) {
+      expect(names.every((name) => name.trim().length > 1)).toBe(true);
+    }
+    setLanguage('en');
+    expect(t('level.1.name')).toBe('First Steps');
+    expect(t('level.50.name')).toBe('Legend Finale');
+    setLanguage('tr');
+    expect(t('level.1.name')).toBe('İlk Adım');
+    expect(t('level.50.name')).toBe('Efsane Final');
+    setLanguage('en');
+    expect(t('vehicle.sport.name')).toBe('Sport Coupe');
+    setLanguage('tr');
+    expect(t('vehicle.sport.name')).toBe('Spor Coupe');
+    setLanguage('en');
   });
 });

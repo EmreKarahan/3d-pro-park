@@ -1,4 +1,5 @@
 import type { TranslationTree } from '../types';
+import { EN_LEVEL_NAMES, levelNameTree } from './levelNames';
 
 /**
  * English dictionary (default language).
@@ -25,6 +26,7 @@ export const en: TranslationTree = {
       one: '{n} level left',
       other: '{n} levels left',
     },
+    ...levelNameTree(EN_LEVEL_NAMES),
   },
   hud: {
     level: 'Level {n}/{total}',
@@ -118,4 +120,19 @@ export const en: TranslationTree = {
     containerMissing: 'Error: scene container not found',
     loadFailed: 'Could not load the scene',
   },
+  cameraModes: {
+    follow: 'Follow camera',
+    topOverview: 'Top view · overview',
+    topCarRelative: 'Top view · car aligned',
+    isometric: 'Isometric',
+  },
+  vehicle: {
+    sport: { name: 'Sport Coupe', feel: 'Very fast · sharp steering' },
+    compact: { name: 'Compact Sedan', feel: 'Balanced · easy to park' },
+    suv4: { name: '4-Door SUV', feel: 'Large · medium agility' },
+    suv2: { name: '2-Door Offroad', feel: 'Short · nimble turning' },
+    pickup: { name: 'Campus Pickup', feel: 'Heavy · wide body' },
+    truck: { name: 'Cargo Truck', feel: 'Longest · slow turning' },
+  },
+  ...levelNameTree(EN_LEVEL_NAMES),
 };

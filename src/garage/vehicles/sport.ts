@@ -16,13 +16,13 @@ const PALETTE = [
 
 export const sport: VehicleDefinition = {
   id: 'sport',
-  name: 'Spor Coupe',
+  nameKey: 'vehicle.sport.name',
   modelUrl: '/assets/models/cars/SPORT_CAR_01.glb',
   bodyMeshName: 'car_body',
   wheelNames: { fl: 'wheel_fl', fr: 'wheel_fr', rl: 'wheel_bl', rr: 'wheel_br' },
   lengthM: 4.42,
   widthM: 2.24,
-  feel: 'Çok hızlı · keskin direksiyon',
+  feelKey: 'vehicle.sport.feel',
   defaultColor: '#d92b2b',
   colors: PALETTE,
   order: 1,

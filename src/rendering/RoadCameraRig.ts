@@ -1,6 +1,7 @@
 ﻿import * as THREE from 'three';
 import { to3DX, to3DZ } from '../content/roads/levels';
 import type { StreetWall } from '../content/street/streetLevel';
+import { t } from '../i18n';
 
 /**
  * Camera rig for the road levels: follow, two top-down modes and isometric
@@ -14,14 +15,15 @@ export interface RoadCameraRigOptions {
 }
 
 interface Mode {
-  name: string;
+  /** i18n key of the mode name. */
+  nameKey: string;
 }
 
 export const ROAD_CAMERA_MODES: readonly Mode[] = Object.freeze([
-  { name: 'TAKİP KAMERASI' },
-  { name: 'KUŞ BAKIŞI · GENEL' },
-  { name: 'KUŞ BAKIŞI · ARAÇ YÖNLÜ' },
-  { name: 'İZOMETRİK' },
+  { nameKey: 'cameraModes.follow' },
+  { nameKey: 'cameraModes.topOverview' },
+  { nameKey: 'cameraModes.topCarRelative' },
+  { nameKey: 'cameraModes.isometric' },
 ]);
 
 export class RoadCameraRig {
@@ -70,7 +72,8 @@ export class RoadCameraRig {
   }
 
   get modeName(): string {
-    return ROAD_CAMERA_MODES[this.modeIndex]?.name ?? '';
+    const mode = ROAD_CAMERA_MODES[this.modeIndex];
+    return mode ? t(mode.nameKey) : '';
   }
 
   /** 0-based active camera mode (debug/verification). */

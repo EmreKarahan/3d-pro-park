@@ -159,8 +159,9 @@ describe('no phantom colliders', () => {
     for (let index = 0; index < raw.length; index += 1) {
       const level = roadLevelAt(index);
       // Only these keys exist; `decor` holds paint + props (visuals only).
+      // `nameKey` is the i18n key of the title (the copy lives in the locales).
       expect(Object.keys(level).sort()).toEqual(
-        ['cones', 'decor', 'movers', 'name', 'parkedCars', 'parTime', 'start', 'target', 'walls'].sort(),
+        ['cones', 'decor', 'movers', 'nameKey', 'parkedCars', 'parTime', 'start', 'target', 'walls'].sort(),
       );
     }
   });

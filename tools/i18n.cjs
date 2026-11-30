@@ -131,10 +131,7 @@ async function openApp(browser, { storeLanguage } = {}) {
     await page.evaluate(() => window.__parkMenu.open('settings'));
     await sleep(300);
     // The picker lands in the next commit; the hook is the public API.
-    await page.evaluate(async () => {
-      const mod = await import('/src/i18n/index.ts');
-      mod.setLanguage('tr');
-    });
+    await page.evaluate(() => window.__parkI18n.setLanguage('tr'));
     await sleep(400);
     const ui = await page.evaluate(READ_UI);
     record('switch: html lang=tr', ui.htmlLang === 'tr', ui.htmlLang);
@@ -165,10 +162,7 @@ async function openApp(browser, { storeLanguage } = {}) {
     record('reload: stays Turkish', afterReload.htmlLang === 'tr' && afterReload.menuButton === '☰ Menü', `${afterReload.htmlLang}/${afterReload.menuButton}`);
 
     // Back to English.
-    await page.evaluate(async () => {
-      const mod = await import('/src/i18n/index.ts');
-      mod.setLanguage('en');
-    });
+    await page.evaluate(() => window.__parkI18n.setLanguage('en'));
     await sleep(350);
     const back = await page.evaluate(READ_UI);
     record('switch back to English', back.htmlLang === 'en' && back.menuButton === '☰ Menu', `${back.htmlLang}/${back.menuButton}`);

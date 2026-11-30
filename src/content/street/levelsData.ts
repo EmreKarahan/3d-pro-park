@@ -43,7 +43,7 @@ const PI = Math.PI;
 // 50 BÖLÜM TASARIMI (park yerleri bölüm ilerledikçe daralır)
 const LEVELS = [
     { // 1
-        name: "İlk Adım", parTime: 10,
+        nameKey: "level.1.name", parTime: 10,
         start: { x: 220, y: 325, angle: 0 },
         target: { x: 920, y: 325, angle: 0 },
         walls: frame(100, 180, 1100, 470),
@@ -52,7 +52,7 @@ const LEVELS = [
         movers: []
     },
     { // 2
-        name: "Sağa Yanaş", parTime: 12,
+        nameKey: "level.2.name", parTime: 12,
         start: { x: 200, y: 220, angle: 0 },
         target: { x: 800, y: 430, angle: 0 },
         walls: [...frame(80, 100, 1120, 550), { x: 450, y: 125, w: 30, h: 210 }],
@@ -61,7 +61,7 @@ const LEVELS = [
         movers: []
     },
     { // 3
-        name: "AVM Otoparkı", parTime: 14,
+        nameKey: "level.3.name", parTime: 14,
         start: { x: 200, y: 440, angle: 0 },
         target: { x: 750, y: 195, angle: -PI / 2 },
         walls: frame(80, 90, 1120, 560),
@@ -73,7 +73,7 @@ const LEVELS = [
         movers: []
     },
     { // 4
-        name: "Paralel Park", parTime: 16,
+        nameKey: "level.4.name", parTime: 16,
         start: { x: 240, y: 280, angle: 0 },
         target: { x: 640, y: 435, angle: 0 },
         walls: [
@@ -85,7 +85,7 @@ const LEVELS = [
         movers: []
     },
     { // 5
-        name: "Geri Manevra", parTime: 16,
+        nameKey: "level.5.name", parTime: 16,
         start: { x: 880, y: 240, angle: 0 },
         target: { x: 260, y: 410, angle: 0 },
         walls: [...frame(100, 110, 1100, 540), { x: 125, y: 310, w: 360, h: 30 }],
@@ -94,7 +94,7 @@ const LEVELS = [
         movers: []
     },
     { // 6
-        name: "S-Virajı", parTime: 18,
+        nameKey: "level.6.name", parTime: 18,
         start: { x: 180, y: 450, angle: 0 },
         target: { x: 980, y: 200, angle: 0 },
         walls: [...frame(80, 100, 1120, 550), { x: 380, y: 270, w: 30, h: 255 }, { x: 720, y: 125, w: 30, h: 255 }],
@@ -103,7 +103,7 @@ const LEVELS = [
         movers: []
     },
     { // 7
-        name: "Çapraz Düzen", parTime: 16,
+        nameKey: "level.7.name", parTime: 16,
         start: { x: 200, y: 440, angle: 0 },
         target: { x: 750, y: 215, angle: -PI / 4 },
         walls: frame(80, 90, 1120, 560),
@@ -112,7 +112,7 @@ const LEVELS = [
         movers: []
     },
     { // 8
-        name: "U-Dönüşü", parTime: 20,
+        nameKey: "level.8.name", parTime: 20,
         start: { x: 220, y: 195, angle: 0 },
         target: { x: 240, y: 445, angle: PI },
         walls: [...frame(80, 95, 1120, 555), { x: 105, y: 310, w: 730, h: 30 }],
@@ -121,7 +121,7 @@ const LEVELS = [
         movers: []
     },
     { // 9
-        name: "Slalom Parkuru", parTime: 18,
+        nameKey: "level.9.name", parTime: 18,
         start: { x: 180, y: 325, angle: 0 },
         target: { x: 1000, y: 325, angle: 0 },
         walls: frame(80, 120, 1120, 530),
@@ -133,7 +133,7 @@ const LEVELS = [
         movers: []
     },
     { // 10
-        name: "Dikkat Trafik!", parTime: 18,
+        nameKey: "level.10.name", parTime: 18,
         start: { x: 180, y: 325, angle: 0 },
         target: { x: 980, y: 325, angle: 0 },
         walls: frame(80, 100, 1120, 550),
@@ -142,7 +142,7 @@ const LEVELS = [
         movers: [mover(580, 200, 0, 0.8, 580, 580, 180, 470, '#eab308')]
     },
     { // 11  KAVŞAK: yan yollardan gelen trafiği geç, çıkmaz sokaktaki yere park et
-        name: "Kavşak", parTime: 22,
+        nameKey: "level.11.name", parTime: 22,
         start: { x: 170, y: 325, angle: 0 },
         target: { x: 600, y: 470, angle: PI / 2 },
         walls: [...frame(80, 95, 1120, 555), ...crossBlocks()],
@@ -154,7 +154,7 @@ const LEVELS = [
         ]
     },
     { // 12
-        name: "Dar Cep", parTime: 22,
+        nameKey: "level.12.name", parTime: 22,
         start: { x: 220, y: 220, angle: 0 },
         target: { x: 600, y: 445, angle: PI / 2 },
         walls: [...frame(80, 100, 1120, 550), { x: 105, y: 360, w: 455, h: 165 }, { x: 640, y: 360, w: 455, h: 165 }],
@@ -163,7 +163,7 @@ const LEVELS = [
         movers: []
     },
     { // 13
-        name: "Yoğun Kavşak", parTime: 22,
+        nameKey: "level.13.name", parTime: 22,
         start: { x: 180, y: 450, angle: 0 },
         target: { x: 980, y: 200, angle: 0 },
         walls: frame(80, 95, 1120, 555),
@@ -175,7 +175,7 @@ const LEVELS = [
         ]
     },
     { // 14  SIKIŞIK OTOPARK: sıra sıra park etmiş araçlar arasındaki tek boşluk
-        name: "Sıkışık Otopark", parTime: 28,
+        nameKey: "level.14.name", parTime: 28,
         start: { x: 150, y: 325, angle: 0 },
         target: { x: 610, y: 190, angle: -PI / 2 },
         walls: frame(80, 95, 1120, 555),
@@ -193,7 +193,7 @@ const LEVELS = [
         movers: []
     },
     { // 15
-        name: "Usta Paralel", parTime: 22,
+        nameKey: "level.15.name", parTime: 22,
         start: { x: 960, y: 250, angle: PI },
         target: { x: 520, y: 435, angle: PI },
         walls: [
@@ -206,7 +206,7 @@ const LEVELS = [
         movers: []
     },
     { // 16
-        name: "Kör Nokta", parTime: 25,
+        nameKey: "level.16.name", parTime: 25,
         start: { x: 180, y: 185, angle: 0 },
         target: { x: 980, y: 455, angle: 0 },
         walls: [
@@ -218,7 +218,7 @@ const LEVELS = [
         movers: []
     },
     { // 17  ŞEHİR MERKEZİ: kavşak + yoğun trafik + dar paralel park
-        name: "Şehir Merkezi", parTime: 30,
+        nameKey: "level.17.name", parTime: 30,
         start: { x: 170, y: 325, angle: 0 },
         target: { x: 900, y: 366, angle: 0 },
         walls: [...frame(80, 95, 1120, 555), ...crossBlocks()],
@@ -231,7 +231,7 @@ const LEVELS = [
         ]
     },
     { // 18
-        name: "Köşe Kapmaca", parTime: 30,
+        nameKey: "level.18.name", parTime: 30,
         start: { x: 170, y: 455, angle: 0 },
         target: { x: 1005, y: 185, angle: -PI / 2 },
         walls: [...frame(80, 85, 1120, 565), { x: 350, y: 330, w: 30, h: 210 }, { x: 760, y: 110, w: 30, h: 230 }],
@@ -240,7 +240,7 @@ const LEVELS = [
         movers: [mover(660, 380, 0.85, 0, 460, 960, 380, 380, '#06b6d4')]
     },
     { // 19  Yoğun Saat: doğudan gel, kavşağı geç, batı koldaki dar paralel yere park et
-        name: "Yoğun Saat", parTime: 30,
+        nameKey: "level.19.name", parTime: 30,
         start: { x: 1030, y: 295, angle: PI },
         target: { x: 300, y: 366, angle: 0 },
         walls: [...frame(80, 95, 1120, 555), ...crossBlocks()],
@@ -252,7 +252,7 @@ const LEVELS = [
         ]
     },
     { // 20  Sarmal Otopark: üç bariyerli kıvrımlı yol, sonunda dar dik yer
-        name: "Sarmal Otopark", parTime: 34,
+        nameKey: "level.20.name", parTime: 34,
         start: { x: 170, y: 460, angle: 0 },
         target: { x: 1000, y: 200, angle: -PI / 2 },
         walls: [...frame(80, 95, 1120, 555), { x: 300, y: 120, w: 25, h: 280 }, { x: 520, y: 250, w: 25, h: 280 }, { x: 740, y: 120, w: 25, h: 280 }],
@@ -261,7 +261,7 @@ const LEVELS = [
         movers: [mover(422, 160, 0, 0.9, 422, 422, 160, 490, '#06b6d4')]
     },
     { // 21  Dar Sokak: iki yana park etmiş arabalar arasında kıvrıl
-        name: "Dar Sokak", parTime: 32,
+        nameKey: "level.21.name", parTime: 32,
         start: { x: 170, y: 200, angle: 0 },
         target: { x: 1010, y: 470, angle: -PI / 2 },
         walls: [...frame(80, 95, 1120, 555), { x: 250, y: 120, w: 700, h: 150 }, { x: 250, y: 380, w: 700, h: 150 }],
@@ -273,7 +273,7 @@ const LEVELS = [
         movers: []
     },
     { // 22  Zigzag Duba: slalom + dar paralel
-        name: "Zigzag Duba", parTime: 30,
+        nameKey: "level.22.name", parTime: 30,
         start: { x: 170, y: 220, angle: 0 },
         target: { x: 960, y: 440, angle: 0 },
         walls: frame(80, 120, 1120, 530),
@@ -285,7 +285,7 @@ const LEVELS = [
         movers: []
     },
     { // 23  Kapalı Otopark: kolonlar ve dolaşan araç
-        name: "Kapalı Otopark", parTime: 36,
+        nameKey: "level.23.name", parTime: 36,
         start: { x: 150, y: 325, angle: 0 },
         target: { x: 610, y: 462, angle: PI / 2 },
         walls: [...frame(80, 95, 1120, 555), { x: 330, y: 310, w: 30, h: 30 }, { x: 880, y: 310, w: 30, h: 30 }],
@@ -301,7 +301,7 @@ const LEVELS = [
         movers: [mover(600, 290, 0.9, 0, 400, 800, 290, 290, '#eab308')]
     },
     { // 24  Ada Kavşağı: ortada ada, iki yönlü trafik, dar çıkmaz bölme
-        name: "Ada Kavşağı", parTime: 34,
+        nameKey: "level.24.name", parTime: 34,
         start: { x: 170, y: 325, angle: 0 },
         target: { x: 600, y: 470, angle: PI / 2 },
         walls: [...frame(80, 95, 1120, 555), ...crossBlocks(), { x: 575, y: 300, w: 50, h: 50 }],
@@ -313,7 +313,7 @@ const LEVELS = [
         ]
     },
     { // 25  Geri Geri: dar bir ara sokağa park
-        name: "Ara Sokak", parTime: 32,
+        nameKey: "level.25.name", parTime: 32,
         start: { x: 170, y: 200, angle: 0 },
         target: { x: 600, y: 440, angle: PI / 2 },
         walls: [...frame(80, 95, 1120, 555), { x: 105, y: 320, w: 455, h: 210 }, { x: 640, y: 320, w: 455, h: 210 }],
@@ -325,7 +325,7 @@ const LEVELS = [
         movers: []
     },
     { // 26  Çifte Paralel: karşıdan trafik akarken paralel park
-        name: "Çifte Paralel", parTime: 34,
+        nameKey: "level.26.name", parTime: 34,
         start: { x: 170, y: 190, angle: 0 },
         target: { x: 700, y: 455, angle: 0 },
         walls: [...frame(80, 110, 1120, 540), { x: 300, y: 250, w: 795, h: 25 }],
@@ -334,7 +334,7 @@ const LEVELS = [
         movers: [mover(900, 315, -1.0, 0, 200, 1050, 315, 315, '#06b6d4')]
     },
     { // 27  Labirent
-        name: "Labirent", parTime: 40,
+        nameKey: "level.27.name", parTime: 40,
         start: { x: 170, y: 460, angle: 0 },
         target: { x: 990, y: 325, angle: 0 },
         walls: [...frame(80, 95, 1120, 555), { x: 300, y: 120, w: 25, h: 280 }, { x: 480, y: 250, w: 25, h: 280 }, { x: 660, y: 120, w: 25, h: 280 }, { x: 840, y: 250, w: 25, h: 280 }],
@@ -343,7 +343,7 @@ const LEVELS = [
         movers: []
     },
     { // 28  Şehir Trafiği
-        name: "Şehir Trafiği", parTime: 38,
+        nameKey: "level.28.name", parTime: 38,
         start: { x: 170, y: 325, angle: 0 },
         target: { x: 900, y: 366, angle: 0 },
         walls: [...frame(80, 95, 1120, 555), ...crossBlocks()],
@@ -357,7 +357,7 @@ const LEVELS = [
         ]
     },
     { // 29  Usta Sınavı: dik yer çok dar, girişte dubalar, devriye araç
-        name: "Usta Sınavı", parTime: 36,
+        nameKey: "level.29.name", parTime: 36,
         start: { x: 150, y: 450, angle: 0 },
         target: { x: 700, y: 190, angle: -PI / 2 },
         walls: frame(80, 95, 1120, 555),
@@ -370,7 +370,7 @@ const LEVELS = [
         movers: [mover(600, 390, 0.9, 0, 220, 1000, 390, 390, '#14b8a6')]
     },
     { // 30  Büyük Final: ada kavşağı, hızlı trafik, iki araç arasında çok dar çıkmaz yer
-        name: "Büyük Final", parTime: 40,
+        nameKey: "level.30.name", parTime: 40,
         start: { x: 1030, y: 352, angle: PI },
         target: { x: 600, y: 470, angle: PI / 2 },
         walls: [...frame(80, 95, 1120, 555), ...crossBlocks(), { x: 575, y: 300, w: 50, h: 50 }],
@@ -383,7 +383,7 @@ const LEVELS = [
         ]
     },
     { // 31  Çift Sıra: ortada sıra sıra araç, iki dar koridor
-        name: "Çift Sıra", parTime: 38,
+        nameKey: "level.31.name", parTime: 38,
         start: { x: 150, y: 325, angle: 0 },
         target: { x: 600, y: 185, angle: -PI / 2 },
         walls: frame(80, 95, 1120, 555),
@@ -397,7 +397,7 @@ const LEVELS = [
         movers: []
     },
     { // 32  Dar Köşe: L şeklinde sokak, sonunda dar çıkmaz
-        name: "Dar Köşe", parTime: 36,
+        nameKey: "level.32.name", parTime: 36,
         start: { x: 170, y: 190, angle: 0 },
         target: { x: 930, y: 470, angle: PI / 2 },
         walls: [...frame(80, 95, 1120, 555), { x: 105, y: 285, w: 780, h: 245 }, { x: 975, y: 285, w: 120, h: 245 }],
@@ -406,7 +406,7 @@ const LEVELS = [
         movers: []
     },
     { // 33  Kavşak II
-        name: "Kavşak II", parTime: 38,
+        nameKey: "level.33.name", parTime: 38,
         start: { x: 1030, y: 352, angle: PI },
         target: { x: 300, y: 366, angle: 0 },
         walls: [...frame(80, 95, 1120, 555), ...crossBlocks()],
@@ -420,7 +420,7 @@ const LEVELS = [
         ]
     },
     { // 34  Kalabalık Kavşak
-        name: "Kalabalık Kavşak", parTime: 40,
+        nameKey: "level.34.name", parTime: 40,
         start: { x: 170, y: 325, angle: 0 },
         target: { x: 600, y: 470, angle: PI / 2 },
         walls: [...frame(80, 95, 1120, 555), ...crossBlocks()],
@@ -433,7 +433,7 @@ const LEVELS = [
         ]
     },
     { // 35  Spiral Garaj
-        name: "Spiral Garaj", parTime: 44,
+        nameKey: "level.35.name", parTime: 44,
         start: { x: 170, y: 460, angle: 0 },
         target: { x: 1000, y: 200, angle: -PI / 2 },
         walls: [...frame(80, 95, 1120, 555), { x: 300, y: 120, w: 25, h: 280 }, { x: 480, y: 250, w: 25, h: 280 }, { x: 660, y: 120, w: 25, h: 280 }, { x: 840, y: 250, w: 25, h: 280 }],
@@ -442,7 +442,7 @@ const LEVELS = [
         movers: [mover(582, 160, 0, 0.95, 582, 582, 160, 490, '#06b6d4')]
     },
     { // 36  Yılan Sokak: üç şeritli "yılan" (kolaylaştırıldı — geniş park koridoru)
-        name: "Yılan Sokak", parTime: 42,
+        nameKey: "level.36.name", parTime: 42,
         start: { x: 170, y: 165, angle: 0 },
         // Hedef park koridorunun ortasında (koridor 403..550, merkez ~476).
         target: { x: 900, y: 476, angle: 0 },
@@ -462,7 +462,7 @@ const LEVELS = [
         movers: []
     },
     { // 37  Sıkı Paralel: iki yanı dolu cadde, hızlı araç
-        name: "Sıkı Paralel", parTime: 42,
+        nameKey: "level.37.name", parTime: 42,
         start: { x: 150, y: 255, angle: 0 },
         target: { x: 640, y: 470, angle: 0 },
         walls: frame(80, 110, 1120, 540),
@@ -476,7 +476,7 @@ const LEVELS = [
         movers: [mover(900, 330, -1.0, 0, 150, 1060, 330, 330, '#14b8a6')]
     },
     { // 38  İğne Deliği: dar kapı + dar dik yer
-        name: "İğne Deliği", parTime: 38,
+        nameKey: "level.38.name", parTime: 38,
         start: { x: 170, y: 325, angle: 0 },
         target: { x: 900, y: 470, angle: -PI / 2 },
         walls: [...frame(80, 95, 1120, 555), { x: 560, y: 120, w: 25, h: 215 }, { x: 560, y: 399, w: 25, h: 131 }],
@@ -485,7 +485,7 @@ const LEVELS = [
         movers: []
     },
     { // 39  Çevre Yolu: merkez blok etrafında dönen yol
-        name: "Çevre Yolu", parTime: 42,
+        nameKey: "level.39.name", parTime: 42,
         start: { x: 170, y: 325, angle: 0 },
         target: { x: 600, y: 428, angle: 0 },
         walls: [...frame(80, 95, 1120, 555), { x: 330, y: 250, w: 540, h: 150 }],
@@ -497,7 +497,7 @@ const LEVELS = [
         ]
     },
     { // 40  Hız Kesici: hızlı trafik kuşağı
-        name: "Hız Kesici", parTime: 42,
+        nameKey: "level.40.name", parTime: 42,
         start: { x: 170, y: 450, angle: 0 },
         target: { x: 900, y: 200, angle: 0 },
         walls: frame(80, 95, 1120, 555),
@@ -510,7 +510,7 @@ const LEVELS = [
         ]
     },
     { // 41  Otopark Labirenti: üç sıra, geniş olmayan koridorlar
-        name: "Otopark Labirenti", parTime: 50,
+        nameKey: "level.41.name", parTime: 50,
         start: { x: 150, y: 325, angle: 0 },
         target: { x: 620, y: 325, angle: PI / 2 },
         walls: frame(80, 75, 1120, 575),
@@ -524,7 +524,7 @@ const LEVELS = [
         movers: []
     },
     { // 42  Çıkmaz Sokak: yukarı çıkan dar sokağın sonuna
-        name: "Çıkmaz Sokak", parTime: 40,
+        nameKey: "level.42.name", parTime: 40,
         start: { x: 170, y: 430, angle: 0 },
         target: { x: 600, y: 185, angle: -PI / 2 },
         walls: [...frame(80, 95, 1120, 555), { x: 105, y: 120, w: 457, h: 210 }, { x: 638, y: 120, w: 457, h: 210 }],
@@ -533,7 +533,7 @@ const LEVELS = [
         movers: []
     },
     { // 43  Çifte Kavşak
-        name: "Çifte Kavşak", parTime: 46,
+        nameKey: "level.43.name", parTime: 46,
         start: { x: 140, y: 325, angle: 0 },
         target: { x: 810, y: 470, angle: PI / 2 },
         walls: [...frame(60, 95, 1140, 555),
@@ -549,7 +549,7 @@ const LEVELS = [
         ]
     },
     { // 44  Şehir Merkezi II
-        name: "Merkez Meydan", parTime: 46,
+        nameKey: "level.44.name", parTime: 46,
         start: { x: 170, y: 325, angle: 0 },
         target: { x: 900, y: 366, angle: 0 },
         walls: [...frame(80, 95, 1120, 555), ...crossBlocks(), { x: 575, y: 300, w: 50, h: 50 }],
@@ -562,7 +562,7 @@ const LEVELS = [
         ]
     },
     { // 45  Usta Paralel II
-        name: "Usta Paralel II", parTime: 42,
+        nameKey: "level.45.name", parTime: 42,
         start: { x: 170, y: 190, angle: 0 },
         target: { x: 700, y: 455, angle: 0 },
         walls: [...frame(80, 110, 1120, 540), { x: 300, y: 250, w: 795, h: 25 }],
@@ -575,7 +575,7 @@ const LEVELS = [
         movers: [mover(900, 318, -1.1, 0, 200, 1050, 318, 318, '#06b6d4')]
     },
     { // 46  Kolonlu Garaj
-        name: "Kolonlu Garaj", parTime: 46,
+        nameKey: "level.46.name", parTime: 46,
         start: { x: 150, y: 450, angle: 0 },
         target: { x: 585, y: 172, angle: -PI / 2 },
         walls: [...frame(80, 95, 1120, 555), ...[330, 500, 670, 840].map(x => ({ x, y: 310, w: 30, h: 30 }))],
@@ -588,7 +588,7 @@ const LEVELS = [
         movers: [mover(600, 245, 1.0, 0, 200, 1000, 245, 245, '#eab308')]
     },
     { // 47  Duba Labirenti
-        name: "Duba Labirenti", parTime: 46,
+        nameKey: "level.47.name", parTime: 46,
         start: { x: 170, y: 460, angle: 0 },
         target: { x: 1000, y: 200, angle: -PI / 2 },
         walls: frame(80, 95, 1120, 555),
@@ -602,7 +602,7 @@ const LEVELS = [
         movers: []
     },
     { // 48  Kalabalık Cadde
-        name: "Kalabalık Cadde", parTime: 50,
+        nameKey: "level.48.name", parTime: 50,
         start: { x: 170, y: 325, angle: 0 },
         target: { x: 600, y: 470, angle: PI / 2 },
         walls: [...frame(80, 95, 1120, 555), ...crossBlocks()],
@@ -616,7 +616,7 @@ const LEVELS = [
         ]
     },
     { // 49  Son Sınav
-        name: "Son Sınav", parTime: 46,
+        nameKey: "level.49.name", parTime: 46,
         start: { x: 150, y: 470, angle: 0 },
         target: { x: 640, y: 190, angle: -PI / 2 },
         walls: frame(80, 95, 1120, 555),
@@ -629,7 +629,7 @@ const LEVELS = [
         movers: [mover(600, 440, 1.0, 0, 200, 1000, 440, 440, '#14b8a6')]
     },
     { // 50  Efsane Final
-        name: "Efsane Final", parTime: 50,
+        nameKey: "level.50.name", parTime: 50,
         start: { x: 1030, y: 352, angle: PI },
         target: { x: 600, y: 470, angle: PI / 2 },
         walls: [...frame(80, 95, 1120, 555), ...crossBlocks(), { x: 575, y: 300, w: 50, h: 50 }],

@@ -126,7 +126,7 @@ describe('road levels (reference plan.js)', () => {
       const failures: string[] = [];
       raw.forEach((_source, index) => {
         const level = roadLevelAt(index);
-        if (!solvable(level)) failures.push(`#${index + 1} ${level.name}`);
+        if (!solvable(level)) failures.push(`#${index + 1} ${level.nameKey}`);
       });
       expect(failures).toEqual([]);
     },
