@@ -11,7 +11,7 @@ import { GameSettingsApplier } from './settings/GameSettingsApplier';
 import { LocalProgressService } from './progression/LocalProgressService';
 import { levelIdFor } from './progression/UnlockManager';
 import { GameMenu } from './ui/GameMenu';
-import { OrientationGate } from './ui/OrientationGate';
+import { OrientationGate, tryLockLandscape } from './ui/OrientationGate';
 import { WelcomeScreen } from './ui/WelcomeScreen';
 import { ensureResponsiveStyles } from './ui/responsiveStyles';
 import { vehicleRegistry } from './garage/VehicleRegistry';
@@ -53,6 +53,31 @@ const CRASH_WARNING_ID = 'crash-warning';
 const CRASH_WARNING_MS = 1200;
 const LEVEL_BANNER_ID = 'level-banner';
 let crashTimer: number | null = null;
+
+/**
+ * Asks for fullscreen from a trusted gesture. Browsers that refuse (iOS Safari
+ * on iPhone, most desktop policies) simply ignore the request.
+ */
+async function tryStartFullscreen(): Promise<boolean> {
+  if (typeof document === 'undefined') return false;
+  const element = document.documentElement as HTMLElement & {
+    webkitRequestFullscreen?: () => Promise<void> | void;
+  };
+  if (document.fullscreenElement) return true;
+  try {
+    if (typeof element.requestFullscreen === 'function') {
+      await element.requestFullscreen({ navigationUI: 'hide' } as FullscreenOptions);
+      return true;
+    }
+    if (typeof element.webkitRequestFullscreen === 'function') {
+      await element.webkitRequestFullscreen();
+      return true;
+    }
+  } catch {
+    /* denied or unsupported: the game simply stays windowed */
+  }
+  return false;
+}
 
 function uiRootElement(): HTMLElement | null {
   return document.getElementById('ui-root') ?? document.getElementById('app');
@@ -337,6 +362,7 @@ async function boot(): Promise<void> {
     settings,
     vehicles,
     currentVehicleId: initialVehicleId,
+    isHomeVisible: () => screen === 'welcome',
     actions: {
       onPlay: (levelId) => {
         // Selecting a level enters the game; the menu's own close() then
@@ -380,18 +406,55 @@ async function boot(): Promise<void> {
   const welcome = new WelcomeScreen({
     root: uiRoot,
     onPlay: () => {
+      // This is the first trusted gesture: unlock audio and (best effort) ask
+      // for fullscreen + landscape, exactly where mobile browsers allow it.
+      void audioSystem.resume();
+      void tryStartFullscreen();
+      void tryLockLandscape();
       welcome.hide();
       screen = 'menu';
+      pushScreen('menu');
       menu.open('levels');
     },
     onSettings: () => {
       welcome.hide();
       screen = 'menu';
+      pushScreen('menu');
       menu.open('settings');
     },
   });
 
-  // --- orientation gate (portrait phones; task 4) ---------------------------
+  // --- browser back / history ---------------------------------------------
+  // Each shell screen is one history entry, so the browser Back button walks
+  // Home <- Level select <- Game instead of leaving the page.
+  const pushScreen = (name: AppScreen): void => {
+    try {
+      history.pushState({ screen: name }, '');
+    } catch {
+      /* file:// or hardened contexts */
+    }
+  };
+  const goHome = (): void => {
+    menu.close();
+    screen = 'welcome';
+    welcome.show();
+  };
+  window.addEventListener('popstate', () => {
+    if (screen === 'game') {
+      // Back from driving: to the level select (the menu's own close handler
+      // would otherwise start the loop again, so set the screen first).
+      screen = 'menu';
+      menu.open('levels');
+      return;
+    }
+    if (screen === 'menu') {
+      goHome();
+      return;
+    }
+    // Already home: nothing deeper to show.
+  });
+
+  // --- orientation gate (portrait phones) ----------------------------------
   // Pausing through this wrapper respects an open menu (which already pauses
   // the loop and resumes it on close).
   const orientationGate = new OrientationGate({
@@ -541,6 +604,11 @@ async function boot(): Promise<void> {
 
   // Welcome first: the screen appears immediately and the level preloads in
   // the background, so "Play" is instant. The loop is NOT running yet.
+  try {
+    history.replaceState({ screen: 'welcome' }, '');
+  } catch {
+    /* no history (tests/file://) */
+  }
   welcome.show();
   welcome.setBusy(true);
   void engine.loadLevel(currentLevelId).finally(() => {

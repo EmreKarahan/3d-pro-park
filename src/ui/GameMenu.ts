@@ -40,6 +40,11 @@ export interface GameMenuOptions {
   /** Levels the player may drive (defaults to the 50-level progression). */
   levels?: LevelRecord[];
   actions: GameMenuActions;
+  /**
+   * True while the welcome/home screen is up. Keyboard shortcuts (Esc, M) must
+   * not open the menu over it: the home screen is the root of the flow.
+   */
+  isHomeVisible?(): boolean;
 }
 
 const STAR_ON = '★';
@@ -159,10 +164,14 @@ export class GameMenu {
     window.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') {
         if (this.open_) this.close();
-        else this.open();
+        else if (!this.options.isHomeVisible?.()) this.open();
+        return;
       }
       if (event.key === 'm' || event.key === 'M') {
-        if (!this.open_ && event.target === document.body) this.open();
+        // `M` is a desktop convenience while driving; never over the home page.
+        if (!this.open_ && event.target === document.body && !this.options.isHomeVisible?.()) {
+          this.open();
+        }
       }
     });
 
