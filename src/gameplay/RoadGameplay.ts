@@ -339,6 +339,7 @@ export class RoadGameplay {
       // car INTO the collider; the tangential/separating part stays free, so
       // the car can lean and slide along bodies and always drive away.
       const closingSpeed = this.closingSpeed(hit.box, this.lastMoveX, this.lastMoveY);
+      if (closingSpeed > this.peakClosingSpeed) this.peakClosingSpeed = closingSpeed;
       // Suppress the impact rule when this collider was already in contact this
       // frame (leaning/pressing is not a new impact) or was touched within the
       // last few frames (de-penetration re-entry into the SAME box).
@@ -602,6 +603,20 @@ export class RoadGameplay {
   /** Deepest wall/parked overlap of the CURRENT pose (debug/HUD/tests). */
   get staticContactDepth(): number {
     return this.maxStaticDepth();
+  }
+
+  /**
+   * Peak closing speed measured against a wall/parked collider since the last
+   * reset (2D units per fixed step). The crash rule compares exactly this
+   * number with `CRASH_CLOSING_SPEED`, so tests can assert the relationship
+   * instead of duplicating the intent.
+   */
+  private peakClosingSpeed = 0;
+  get lastPeakClosingSpeed(): number {
+    return this.peakClosingSpeed;
+  }
+  resetPeakClosingSpeed(): void {
+    this.peakClosingSpeed = 0;
   }
 
   private detectCollision(): {
