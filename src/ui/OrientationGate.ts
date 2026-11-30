@@ -1,4 +1,5 @@
 import type { GameEngine } from '../core/GameEngine';
+import { onLanguageChange, t } from '../i18n';
 
 /**
  * Orientation management (task 4).
@@ -184,7 +185,7 @@ export class OrientationGate {
     overlay.hidden = true;
     overlay.setAttribute('role', 'dialog');
     overlay.setAttribute('aria-modal', 'true');
-    overlay.setAttribute('aria-label', 'Cihazı yatay çevirin');
+    overlay.setAttribute('aria-label', t('orientation.title'));
 
     // Phone rotating to landscape (own artwork, no external assets).
     overlay.innerHTML = `
@@ -196,16 +197,22 @@ export class OrientationGate {
         <path d="M76 46a28 28 0 0 0-8-19" />
         <path d="M68 20v10h10" />
       </svg>
-      <h2 class="park-rotate-gate__title">Cihazı yatay çevirin</h2>
-      <p class="park-rotate-gate__text">
-        3D Pro Park yatay oynanır. Telefonu yana çevirdiğinizde oyun kaldığı yerden devam eder.
-      </p>
-      <button type="button" class="park-rotate-gate__button" data-orientation-allow>
-        Yine de dikey oyna
-      </button>
+      <h2 class="park-rotate-gate__title"></h2>
+      <p class="park-rotate-gate__text"></p>
+      <button type="button" class="park-rotate-gate__button" data-orientation-allow></button>
     `;
 
+    const titleEl = overlay.querySelector<HTMLElement>('.park-rotate-gate__title');
+    const textEl = overlay.querySelector<HTMLElement>('.park-rotate-gate__text');
     const allow = overlay.querySelector<HTMLButtonElement>('[data-orientation-allow]');
+    const refreshLabels = (): void => {
+      if (titleEl) titleEl.textContent = t('orientation.title');
+      if (textEl) textEl.textContent = t('orientation.text');
+      if (allow) allow.textContent = t('orientation.allowPortrait');
+      overlay.setAttribute('aria-label', t('orientation.title'));
+    };
+    refreshLabels();
+    this.disposers.push(onLanguageChange(refreshLabels));
     allow?.addEventListener('click', () => {
       this.allowPortrait = true;
       writeSessionFlag(true);

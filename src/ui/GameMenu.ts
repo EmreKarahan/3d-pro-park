@@ -4,6 +4,7 @@ import type { VehicleDef } from '../content/cars/types';
 import type { LevelRecord, LocalProgressService } from '../progression/LocalProgressService';
 import { GarageScreen } from '../garage/GarageScreen';
 import { vehicleRegistry } from '../garage/VehicleRegistry';
+import { onLanguageChange, t } from '../i18n';
 import { MENU_STYLE_ID, MENU_STYLES } from './menuStyles';
 
 /**
@@ -66,6 +67,9 @@ export class GameMenu {
   private readonly bodyEl: HTMLElement;
   private readonly hudLevelEl: HTMLElement;
   private readonly hudStarsEl: HTMLElement;
+  private readonly menuButton: HTMLButtonElement;
+  private readonly closeButton: HTMLButtonElement;
+  private readonly offLanguageChange: () => void;
 
   private tab: MenuTab = 'levels';
   /** Tab whose body is currently rendered (used to reset the scroll on switch). */
@@ -93,8 +97,9 @@ export class GameMenu {
     const menuButton = document.createElement('button');
     menuButton.type = 'button';
     menuButton.className = 'park-hud__pill park-hud__pill--button';
-    menuButton.textContent = '☰ Menü';
+    menuButton.textContent = t('hud.menu');
     menuButton.addEventListener('click', () => this.open());
+    this.menuButton = menuButton;
 
     const left = document.createElement('div');
     left.className = 'park-hud__group';
@@ -120,14 +125,15 @@ export class GameMenu {
 
     this.titleEl = document.createElement('h2');
     this.titleEl.className = 'park-menu__title';
-    this.titleEl.textContent = '3D Pro Park';
+    this.titleEl.textContent = t('menu.title');
 
     const close = document.createElement('button');
     close.type = 'button';
     close.className = 'park-menu__close';
-    close.setAttribute('aria-label', 'Menüyü kapat');
+    close.setAttribute('aria-label', t('menu.closeAria'));
     close.textContent = '✕';
     close.addEventListener('click', () => this.close());
+    this.closeButton = close;
 
     head.appendChild(this.titleEl);
     head.appendChild(close);
@@ -163,6 +169,16 @@ export class GameMenu {
     this.renderTabs();
     this.renderBody();
     this.updateHud();
+
+    // Repaint everything when the language changes (open modal included).
+    this.offLanguageChange = onLanguageChange(() => {
+      this.menuButton.textContent = t('hud.menu');
+      this.closeButton.setAttribute('aria-label', t('menu.closeAria'));
+      this.titleEl.textContent = t('menu.title');
+      this.renderTabs();
+      this.renderBody();
+      this.updateHud();
+    });
   }
 
   get isOpen(): boolean {
@@ -216,16 +232,16 @@ export class GameMenu {
     const current = levels.find((level) => level.levelId === this.currentLevelId);
     const index = current?.index ?? 1;
     const name = current?.name ? ` · ${current.name}` : '';
-    this.hudLevelEl.textContent = `Bölüm ${index}/${levels.length}${name}`;
+    this.hudLevelEl.textContent = t('hud.title', { n: index, total: levels.length, name });
     this.hudStarsEl.textContent = `${STAR_ON} ${this.options.progress.totalStars}`;
   }
 
   private renderTabs(): void {
     this.tabsEl.textContent = '';
     const tabs: Array<{ id: MenuTab; label: string }> = [
-      { id: 'levels', label: 'Bölümler' },
-      { id: 'garage', label: 'Garaj' },
-      { id: 'settings', label: 'Ayarlar' },
+      { id: 'levels', label: t('menu.tabs.levels') },
+      { id: 'garage', label: t('menu.tabs.garage') },
+      { id: 'settings', label: t('menu.tabs.settings') },
     ];
 
     for (const entry of tabs) {
@@ -254,8 +270,7 @@ export class GameMenu {
     // Garage fills the viewport area (preview grows, action bar pinned); other
     // tabs scroll normally.
     this.bodyEl.classList.toggle('park-menu__body--fill', this.tab === 'garage');
-    this.titleEl.textContent =
-      this.tab === 'levels' ? 'Bölüm Seç' : this.tab === 'garage' ? 'Garaj' : 'Ayarlar';
+    this.titleEl.textContent = t(`menu.headings.${this.tab}`);
 
     if (this.tab === 'levels') this.renderLevels();
     else if (this.tab === 'garage') this.renderGarage();
@@ -319,8 +334,7 @@ export class GameMenu {
 
     const hint = document.createElement('p');
     hint.className = 'park-hint';
-    hint.textContent =
-      'Bir bölümü bitirince sıradaki açılır (en az 1 yıldız). Yıldızlar en iyi derecene göre saklanır.';
+    hint.textContent = t('levels.hint');
     this.bodyEl.appendChild(hint);
   }
 
@@ -343,8 +357,7 @@ export class GameMenu {
 
     const hint = document.createElement('p');
     hint.className = 'park-hint';
-    hint.textContent =
-      'Tüm araçlar açık. Oklarla veya kaydırarak gez, rengi seç, SEÇ butonuna bas. Seçim cihazda saklanır ve bir sonraki bölümde geçerli olur.';
+    hint.textContent = t('garage.hint');
     this.bodyEl.appendChild(hint);
   }
 
@@ -354,15 +367,15 @@ export class GameMenu {
     list.className = 'park-settings';
 
     list.appendChild(
-      this.settingRow('Ses', 'Tüm sesleri kapat / aç', settings.sound.muted, (next) =>
+      this.settingRow(t('settings.muted'), t('settings.mutedHint'), settings.sound.muted, (next) =>
         this.applySetting('sound.muted', next),
       ),
     );
 
     list.appendChild(
       this.sliderRow(
-        'Ses seviyesi',
-        'Ana ses düzeyi',
+        t('settings.volume'),
+        t('settings.volumeHint'),
         settings.sound.masterVolume,
         (next) => this.applySetting('sound.masterVolume', next),
       ),
@@ -370,23 +383,26 @@ export class GameMenu {
 
     list.appendChild(
       this.settingRow(
-        'Yüksek kalite',
-        'Daha iyi görüntü, daha çok ısınma',
+        t('settings.quality'),
+        t('settings.qualityHint'),
         settings.graphics.quality === 'high',
         (next) => this.applySetting('graphics.quality', next ? 'high' : 'medium'),
       ),
     );
 
     list.appendChild(
-      this.settingRow('Gölgeler', 'Mobilde kapalı önerilir', settings.graphics.shadows, (next) =>
-        this.applySetting('graphics.shadows', next),
+      this.settingRow(
+        t('settings.shadows'),
+        t('settings.shadowsHint'),
+        settings.graphics.shadows,
+        (next) => this.applySetting('graphics.shadows', next),
       ),
     );
 
     list.appendChild(
       this.settingRow(
-        'Sis / atmosfer',
-        'Mesafe sisi (daha yoğun hava)',
+        t('settings.fog'),
+        t('settings.fogHint'),
         settings.graphics.fog,
         (next) => this.applySetting('graphics.fog', next),
       ),
@@ -394,8 +410,8 @@ export class GameMenu {
 
     list.appendChild(
       this.settingRow(
-        'Hareketi azalt',
-        'Kamera sarsıntısını azaltır',
+        t('settings.reducedMotion'),
+        t('settings.reducedMotionHint'),
         settings.accessibility.reducedMotion,
         (next) => this.applySetting('accessibility.reducedMotion', next),
       ),
@@ -403,23 +419,26 @@ export class GameMenu {
 
     list.appendChild(
       this.settingRow(
-        'Yüksek kontrast',
-        'Arayüz kenarlıklarını belirginleştirir',
+        t('settings.highContrast'),
+        t('settings.highContrastHint'),
         settings.accessibility.highContrast,
         (next) => this.applySetting('accessibility.highContrast', next),
       ),
     );
 
     list.appendChild(
-      this.settingRow('Titreşim', 'Destekleyen cihazlarda geri bildirim', settings.controls.vibration, (next) =>
-        this.applySetting('controls.vibration', next),
+      this.settingRow(
+        t('settings.vibration'),
+        t('settings.vibrationHint'),
+        settings.controls.vibration,
+        (next) => this.applySetting('controls.vibration', next),
       ),
     );
 
     const reset = document.createElement('button');
     reset.type = 'button';
     reset.className = 'park-reset';
-    reset.textContent = 'Ayarları sıfırla';
+    reset.textContent = t('settings.reset');
     reset.addEventListener('click', () => {
       void this.options.settings.reset().then((next) => {
         this.options.actions.onSettingsChange(next);
@@ -437,7 +456,7 @@ export class GameMenu {
 
     const hint = document.createElement('p');
     hint.className = 'park-hint';
-    hint.textContent = 'Ayarlar cihazda saklanır (offline).';
+    hint.textContent = t('settings.offline');
     this.bodyEl.appendChild(hint);
   }
 
@@ -464,11 +483,11 @@ export class GameMenu {
     toggle.type = 'button';
     toggle.className = 'park-toggle';
     toggle.setAttribute('aria-pressed', value ? 'true' : 'false');
-    toggle.textContent = value ? 'AÇIK' : 'KAPALI';
+    toggle.textContent = value ? t('common.on') : t('common.off');
     toggle.addEventListener('click', () => {
       const next = toggle.getAttribute('aria-pressed') !== 'true';
       toggle.setAttribute('aria-pressed', next ? 'true' : 'false');
-      toggle.textContent = next ? 'AÇIK' : 'KAPALI';
+      toggle.textContent = next ? t('common.on') : t('common.off');
       onChange(next);
     });
 
@@ -537,6 +556,7 @@ export class GameMenu {
 
   /** Removes the HUD + menu from the DOM. */
   dispose(): void {
+    this.offLanguageChange();
     this.garage?.dispose();
     this.garage = null;
     this.hud.remove();

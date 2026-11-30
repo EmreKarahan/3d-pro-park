@@ -346,7 +346,8 @@ describe('RoadGameplay escape from contact (slide policy)', () => {
     }
     // Throttle held in contact for 2.5 s without moving: the net MUST fire.
     expect(stuckHints.length, 'stuck safety net never fired').toBeGreaterThanOrEqual(1);
-    expect(stuckHints[0]).toContain('Sıkıştın');
+    // Gameplay now reports a translation KEY, never copy.
+    expect(stuckHints[0]).toBe('road.stuckHint');
     // The escape push actually displaced the car (it may oscillate back
     // afterwards, so measure the largest excursion during the run).
     expect(maxDisplacement).toBeGreaterThan(0.5);

@@ -8,6 +8,7 @@ import type { TranslationTree } from '../types';
 export const tr: TranslationTree = {
   app: {
     name: '3D Pro Park',
+    canvasAria: '3D park sahnesi',
   },
   common: {
     ok: 'Tamam',
@@ -25,8 +26,9 @@ export const tr: TranslationTree = {
   },
   hud: {
     level: 'Bölüm {n}/{total}',
-    menu: 'Menü',
-    stars: 'Yıldız: {n}',
+    title: 'Bölüm {n}/{total}{name}',
+    menu: '☰ Menü',
+    stars: '{n}',
     time: '{seconds} sn',
     camera: 'Kamera',
     cameraAria: 'Kamera modunu değiştir',
@@ -46,5 +48,72 @@ export const tr: TranslationTree = {
       garage: 'Garaj',
       settings: 'Ayarlar',
     },
+  },
+  levels: {
+    hint: 'Bir bölümü bitirince sıradaki açılır (en az 1 yıldız). Yıldızlar en iyi derecene göre saklanır.',
+  },
+  garage: {
+    hint: 'Tüm araçlar açık. Oklarla veya kaydırarak gez, rengi seç, SEÇ butonuna bas. Seçim cihazda saklanır ve bir sonraki bölümde geçerli olur.',
+    dragHint: 'sürükle: döndür',
+    colorsAria: 'Renk',
+    colorAria: 'renk {color}',
+    prevAria: 'Önceki araç',
+    nextAria: 'Sonraki araç',
+    select: 'SEÇ',
+    selected: 'SEÇİLİ',
+    meta: '{length} m uzunluk · {width} m genişlik · {feel}',
+  },
+  settings: {
+    muted: 'Ses',
+    mutedHint: 'Tüm sesleri kapat / aç',
+    volume: 'Ses seviyesi',
+    volumeHint: 'Ana ses düzeyi',
+    quality: 'Yüksek kalite',
+    qualityHint: 'Daha iyi görüntü, daha çok ısınma',
+    shadows: 'Gölgeler',
+    shadowsHint: 'Mobilde kapalı önerilir',
+    fog: 'Sis / atmosfer',
+    fogHint: 'Mesafe sisi (daha yoğun hava)',
+    reducedMotion: 'Hareketi azalt',
+    reducedMotionHint: 'Kamera sarsıntısını azaltır',
+    highContrast: 'Yüksek kontrast',
+    highContrastHint: 'Arayüz kenarlıklarını belirginleştirir',
+    vibration: 'Titreşim',
+    vibrationHint: 'Destekleyen cihazlarda geri bildirim',
+    reset: 'Ayarları sıfırla',
+    offline: 'Ayarlar cihazda saklanır (offline).',
+  },
+  crash: {
+    generic: 'ÇARPTIN!',
+    wall: 'Bariyere çarptın!',
+    cone: 'Trafik dubasına çarptın!',
+    vehicle: 'Araçla çarptın!',
+  },
+  banner: {
+    allDone: 'Tüm bölümler tamamlandı! 🎉',
+    levelComplete:
+      'Bölüm {index} tamam! {stars} yıldız · {seconds}s — sıradaki bölüm yükleniyor…',
+  },
+  road: {
+    stuckHint: 'Sıkıştın, ters yöne git',
+  },
+  controls: {
+    steerAria: 'Direksiyon',
+    hornAria: 'Korna',
+    horn: 'KORNA',
+    dragHint: 'sürükle',
+    brake: 'FREN',
+    gas: 'GAZ',
+    gearAria: 'Vites {gear}',
+    gearStopToast: 'Önce dur',
+  },
+  orientation: {
+    title: 'Cihazı yatay çevirin',
+    text: '3D Pro Park yatay oynanır. Telefonu yana çevirdiğinizde oyun kaldığı yerden devam eder.',
+    allowPortrait: 'Yine de dikey oyna',
+  },
+  boot: {
+    containerMissing: 'Hata: sahne kapsayıcısı bulunamadı',
+    loadFailed: 'Sahne yüklenemedi',
   },
 };

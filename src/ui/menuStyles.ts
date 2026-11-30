@@ -191,7 +191,7 @@ export const MENU_STYLES = `
 }
 
 /* Garage tab (task 3): the body stops scrolling and the preview fills it, so
-   the sticky action bar with SEÇ is always on screen. */
+   the sticky action bar with SELECT is always on screen. */
 .park-menu__body--fill {
   display: flex;
   flex-direction: column;

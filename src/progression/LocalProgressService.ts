@@ -49,7 +49,8 @@ export class LocalProgressService {
   /** Loads (or creates) the guest profile and its progress. */
   async init(): Promise<void> {
     try {
-      const profile = (await this.account.getCurrentProfile()) ?? (await this.account.createGuestProfile('Sürücü'));
+      const profile =
+        (await this.account.getCurrentProfile()) ?? (await this.account.createGuestProfile('Driver'));
       this.profileId = profile.profileId;
       this.snapshot = await this.progress.get(profile.profileId);
       this.selectedVehicle = await this.storage.getItem(STORAGE_KEYS.SELECTED_VEHICLE);

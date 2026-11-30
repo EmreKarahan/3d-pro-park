@@ -5,11 +5,12 @@ import type { TranslationTree } from '../types';
  *
  * Keep strings short: they are game UI, read at a glance on a phone.
  * Values support `{name}` interpolation; pass `n` (or `count`) to pick a
- * plural form, e.g. `level.title: { one: 'Level {n}', other: 'Levels {n}' }`.
+ * plural form, e.g. `level.remaining: { one: '{n} level left', other: ... }`.
  */
 export const en: TranslationTree = {
   app: {
     name: '3D Pro Park',
+    canvasAria: '3D parking scene',
   },
   common: {
     ok: 'OK',
@@ -27,8 +28,9 @@ export const en: TranslationTree = {
   },
   hud: {
     level: 'Level {n}/{total}',
-    menu: 'Menu',
-    stars: 'Stars: {n}',
+    title: 'Level {n}/{total}{name}',
+    menu: '☰ Menu',
+    stars: '{n}',
     time: '{seconds} s',
     camera: 'Camera',
     cameraAria: 'Change camera mode',
@@ -48,5 +50,72 @@ export const en: TranslationTree = {
       garage: 'Garage',
       settings: 'Settings',
     },
+  },
+  levels: {
+    hint: 'Finish a level to unlock the next one (at least 1 star). Stars are saved from your best run.',
+  },
+  garage: {
+    hint: 'All cars are unlocked. Use the arrows or swipe to browse, pick a colour, then tap SELECT. Your choice is saved on this device and applies to the next level.',
+    dragHint: 'drag: spin',
+    colorsAria: 'Colour',
+    colorAria: 'colour {color}',
+    prevAria: 'Previous car',
+    nextAria: 'Next car',
+    select: 'SELECT',
+    selected: 'SELECTED',
+    meta: '{length} m long · {width} m wide · {feel}',
+  },
+  settings: {
+    muted: 'Sound',
+    mutedHint: 'Mute / unmute all audio',
+    volume: 'Volume',
+    volumeHint: 'Master volume',
+    quality: 'High quality',
+    qualityHint: 'Better visuals, more heat',
+    shadows: 'Shadows',
+    shadowsHint: 'Off is recommended on mobile',
+    fog: 'Fog / atmosphere',
+    fogHint: 'Distance fog (thicker air)',
+    reducedMotion: 'Reduce motion',
+    reducedMotionHint: 'Softens camera shake',
+    highContrast: 'High contrast',
+    highContrastHint: 'Makes UI borders stand out',
+    vibration: 'Vibration',
+    vibrationHint: 'Haptic feedback where supported',
+    reset: 'Reset settings',
+    offline: 'Settings are saved on this device (offline).',
+  },
+  crash: {
+    generic: 'CRASH!',
+    wall: 'You hit the barrier!',
+    cone: 'You hit a cone!',
+    vehicle: 'You hit a car!',
+  },
+  banner: {
+    allDone: 'All levels complete! 🎉',
+    levelComplete:
+      'Level {index} complete! {stars} stars · {seconds}s — loading the next level…',
+  },
+  road: {
+    stuckHint: 'Stuck — back out the other way',
+  },
+  controls: {
+    steerAria: 'Steering',
+    hornAria: 'Horn',
+    horn: 'HORN',
+    dragHint: 'drag',
+    brake: 'BRAKE',
+    gas: 'GAS',
+    gearAria: 'Gear {gear}',
+    gearStopToast: 'Stop first',
+  },
+  orientation: {
+    title: 'Rotate your device',
+    text: '3D Pro Park is played in landscape. Turn your phone sideways and the game continues where you left off.',
+    allowPortrait: 'Play in portrait anyway',
+  },
+  boot: {
+    containerMissing: 'Error: scene container not found',
+    loadFailed: 'Could not load the scene',
   },
 };

@@ -2,6 +2,7 @@ import { GaragePreview } from './GaragePreview';
 import { VehicleRegistry } from './VehicleRegistry';
 import type { VehicleDefinition } from './vehicles/types';
 import { GARAGE_STYLES } from './garageStyles';
+import { formatNumber, onLanguageChange, t } from '../i18n';
 
 /**
  * Garage tab: one 3D preview + carousel.
@@ -34,6 +35,9 @@ export class GarageScreen {
   private badgeEl: HTMLElement | null = null;
   private swatchesEl: HTMLElement | null = null;
   private selectBtn: HTMLButtonElement | null = null;
+  private hintEl: HTMLElement | null = null;
+  private prevBtn: HTMLButtonElement | null = null;
+  private nextBtn: HTMLButtonElement | null = null;
 
   private preview: GaragePreview | null = null;
   private previewInit: Promise<void> | null = null;
@@ -48,6 +52,8 @@ export class GarageScreen {
     this.registry = options.registry;
     this.currentId = this.registry.getSelected().id;
     this.previewColor = this.registry.getColor(this.currentId);
+    // Labels repaint in place when the language changes.
+    this.disposers.push(onLanguageChange(() => this.refreshLanguage()));
   }
 
   /** Builds the DOM (idempotent; safe to call on every render). */
@@ -66,7 +72,7 @@ export class GarageScreen {
 
     const hint = document.createElement('span');
     hint.className = 'garage__hint';
-    hint.textContent = 'sürükle: döndür';
+    hint.textContent = t('garage.dragHint');
 
     stage.appendChild(hint);
 
@@ -80,7 +86,7 @@ export class GarageScreen {
     const swatches = document.createElement('div');
     swatches.className = 'garage__swatches';
     swatches.setAttribute('role', 'group');
-    swatches.setAttribute('aria-label', 'Renk');
+    swatches.setAttribute('aria-label', t('garage.colorsAria'));
 
     // --- sticky action bar: prev, SEÇ, next, name --------------------------
     const bar = document.createElement('div');
@@ -89,7 +95,7 @@ export class GarageScreen {
     const prev = document.createElement('button');
     prev.type = 'button';
     prev.className = 'garage__nav garage__nav--prev';
-    prev.setAttribute('aria-label', 'Önceki araç');
+    prev.setAttribute('aria-label', t('garage.prevAria'));
     prev.textContent = '‹';
     prev.addEventListener('click', () => this.step(-1));
 
@@ -101,7 +107,7 @@ export class GarageScreen {
     const next = document.createElement('button');
     next.type = 'button';
     next.className = 'garage__nav garage__nav--next';
-    next.setAttribute('aria-label', 'Sonraki araç');
+    next.setAttribute('aria-label', t('garage.nextAria'));
     next.textContent = '›';
     next.addEventListener('click', () => this.step(1));
 
@@ -111,7 +117,7 @@ export class GarageScreen {
     name.className = 'garage__name';
     const badge = document.createElement('span');
     badge.className = 'garage__badge';
-    badge.textContent = 'SEÇİLİ';
+    badge.textContent = t('garage.selected');
     titleRow.appendChild(name);
     titleRow.appendChild(badge);
 
@@ -135,10 +141,22 @@ export class GarageScreen {
     this.badgeEl = badge;
     this.swatchesEl = swatches;
     this.selectBtn = select;
+    this.hintEl = hint;
+    this.prevBtn = prev;
+    this.nextBtn = next;
 
     this.bindGlobalKeys();
     this.renderInfo();
     void this.ensurePreview();
+  }
+
+  /** Re-applies language-dependent labels (called on a language switch). */
+  refreshLanguage(): void {
+    if (this.hintEl) this.hintEl.textContent = t('garage.dragHint');
+    if (this.prevBtn) this.prevBtn.setAttribute('aria-label', t('garage.prevAria'));
+    if (this.nextBtn) this.nextBtn.setAttribute('aria-label', t('garage.nextAria'));
+    if (this.swatchesEl) this.swatchesEl.setAttribute('aria-label', t('garage.colorsAria'));
+    this.renderInfo();
   }
 
   /** Shows the garage (starts the preview loop). */
@@ -258,13 +276,19 @@ export class GarageScreen {
     const selected = this.registry.getSelected();
     if (this.nameEl) this.nameEl.textContent = vehicle.name;
     if (this.metaEl) {
-      this.metaEl.textContent =
-        `${vehicle.lengthM.toFixed(2)} m uzunluk · ${vehicle.widthM.toFixed(2)} m genişlik · ${vehicle.feel}`;
+      this.metaEl.textContent = t('garage.meta', {
+        length: formatNumber(vehicle.lengthM, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+        width: formatNumber(vehicle.widthM, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+        feel: vehicle.feel,
+      });
     }
     const isSelected = selected.id === vehicle.id && this.registry.getColor(vehicle.id) === this.previewColor;
-    if (this.badgeEl) this.badgeEl.style.display = isSelected ? '' : 'none';
+    if (this.badgeEl) {
+      this.badgeEl.textContent = t('garage.selected');
+      this.badgeEl.style.display = isSelected ? '' : 'none';
+    }
     if (this.selectBtn) {
-      this.selectBtn.textContent = isSelected ? 'SEÇİLİ' : 'SEÇ';
+      this.selectBtn.textContent = isSelected ? t('garage.selected') : t('garage.select');
       this.selectBtn.disabled = isSelected;
     }
 
@@ -276,7 +300,7 @@ export class GarageScreen {
         dot.type = 'button';
         dot.className = 'garage__swatch';
         dot.style.background = color;
-        dot.setAttribute('aria-label', `renk ${color}`);
+        dot.setAttribute('aria-label', t('garage.colorAria', { color }));
         dot.setAttribute('aria-pressed', color === this.previewColor ? 'true' : 'false');
         dot.addEventListener('click', () => this.pickColor(color));
         swatches.appendChild(dot);

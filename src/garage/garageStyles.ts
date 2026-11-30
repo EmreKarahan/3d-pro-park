@@ -1,7 +1,7 @@
 /** Garage tab styles (injected once by `GarageScreen`). */
 export const GARAGE_STYLES = `
 /* The garage fills the menu body (task 3): preview takes the free space, a
-   sticky action bar at the bottom always keeps SEÇ reachable - even at
+   sticky action bar at the bottom always keeps SELECT reachable - even at
    780x360 where the old layout pushed it below the fold. */
 .garage {
   display: flex;

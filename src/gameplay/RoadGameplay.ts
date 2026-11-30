@@ -69,10 +69,10 @@ export interface RoadGameplayOptions {
   onCollisionFreeze?(diag: CollisionDebug): void;
   /**
    * Stuck safety net fired (throttle held in contact, no movement for
-   * STUCK_TIMEOUT_SECONDS) after a one-off escape push. Carries the hint text
-   * the UI should show as a toast.
+   * STUCK_TIMEOUT_SECONDS) after a one-off escape push. The argument is the
+   * i18n KEY of the hint to show (`road.stuckHint`), never copy.
    */
-  onStuck?(hint: string): void;
+  onStuck?(hintKey: string): void;
 }
 
 /** One frozen collision: every number needed to prove/disprove a ghost hit. */
@@ -471,7 +471,7 @@ export class RoadGameplay {
             car.y += deepest.ny * 1.5;
           }
           console.warn('[road] stuck safety net: escape push applied');
-          this.options.onStuck?.('Sıkıştın, ters yöne git');
+          this.options.onStuck?.('road.stuckHint');
         }
       }
     } else {

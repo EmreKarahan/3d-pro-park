@@ -40,11 +40,27 @@ export function setDictionaryForTest(language: Language, tree: TranslationTree |
   dictionaries[language] = tree ?? BUNDLED_DICTIONARIES[language];
 }
 
+/**
+ * Language name in its OWN language, e.g. `en` -> "English", `tr` -> "Türkçe".
+ * Comes from `Intl.DisplayNames`, so adding a language needs no new copy here
+ * (and the picker stays correct on every platform locale).
+ */
+export function languageLabel(code: Language): string {
+  try {
+    const names = new Intl.DisplayNames([code], { type: 'language' });
+    const label = names.of(code);
+    if (label) return label.charAt(0).toUpperCase() + label.slice(1);
+  } catch {
+    /* very old runtime: fall back to the code */
+  }
+  return code.toUpperCase();
+}
+
 /** Picker metadata, in menu order (each label in its own language). */
-export const LANGUAGE_INFO: readonly LanguageInfo[] = [
-  { code: 'en', label: 'English' },
-  { code: 'tr', label: 'Türkçe' },
-];
+export const LANGUAGE_INFO: readonly LanguageInfo[] = SUPPORTED_LANGUAGES.map((code) => ({
+  code,
+  label: languageLabel(code),
+}));
 
 function isSupported(value: unknown): value is Language {
   return typeof value === 'string' && (SUPPORTED_LANGUAGES as readonly string[]).includes(value);

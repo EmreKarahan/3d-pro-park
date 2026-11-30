@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { APP_CONFIG } from '../config/appConfig';
+import { t } from '../i18n';
 
 /**
  * WebGL renderer construction with mobile-first defaults:
@@ -71,7 +72,7 @@ export function createRendererHost(options: RendererHostOptions): RendererHost {
   canvas.style.width = '100%';
   canvas.style.height = '100%';
   canvas.style.touchAction = 'none';
-  canvas.setAttribute('aria-label', '3D park sahnesi');
+  canvas.setAttribute('aria-label', t('app.canvasAria'));
   options.container.appendChild(canvas);
 
   const host: RendererHost = {

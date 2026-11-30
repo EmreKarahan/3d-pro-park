@@ -15,6 +15,7 @@ import { OrientationGate } from './ui/OrientationGate';
 import { ensureResponsiveStyles } from './ui/responsiveStyles';
 import { vehicleRegistry } from './garage/VehicleRegistry';
 import { audioSystem, type AudioSystem } from './audio/AudioSystem';
+import { formatDuration, onLanguageChange, t } from './i18n';
 
 /**
  * App shell: engine + input + persistent progress + HUD/menu.
@@ -70,7 +71,7 @@ function ensureBanner(id: string, role: 'alert' | 'status', className: string): 
   return banner;
 }
 
-function showCrashWarning(text = 'ÇARPTIN!'): void {
+function showCrashWarning(text: string): void {
   const banner = ensureBanner(CRASH_WARNING_ID, 'alert', 'game-banner game-banner--error');
   if (!banner) return;
   banner.textContent = text;
@@ -115,7 +116,7 @@ function ensureRoadHud(): RoadHud | null {
 
     const time = document.createElement('div');
     time.className = 'park-road-hud__time';
-    time.textContent = '0.0 sn';
+    time.textContent = formatDuration(0);
 
     const barWrap = document.createElement('div');
     barWrap.className = 'park-road-hud__bar';
@@ -143,9 +144,13 @@ async function boot(): Promise<void> {
 
   if (!container || !uiRoot) {
     console.error('[boot] #game-container or #ui-root is missing');
-    if (statusEl) statusEl.textContent = 'Hata: sahne kapsayıcısı bulunamadı';
+    if (statusEl) statusEl.textContent = t('boot.containerMissing');
     return;
   }
+
+  // Canvas accessibility label follows the active language.
+  const syncCanvasLabel = (): void => container.setAttribute('aria-label', t('app.canvasAria'));
+  syncCanvasLabel();
 
   // --- persistence ---------------------------------------------------------
   const storage = await resolveStorageProvider();
@@ -235,20 +240,29 @@ async function boot(): Promise<void> {
   const camButton = document.createElement('button');
   camButton.type = 'button';
   camButton.className = 'park-cam';
-  camButton.setAttribute('aria-label', 'Kamera modunu değiştir');
+  camButton.setAttribute('aria-label', t('hud.cameraAria'));
   const camIcon = document.createElement('span');
   camIcon.setAttribute('aria-hidden', 'true');
   camIcon.textContent = '📷';
   const camLabel = document.createElement('span');
   camLabel.className = 'park-cam__label';
-  camLabel.textContent = 'Kamera';
+  camLabel.textContent = t('hud.camera');
   camButton.appendChild(camIcon);
   camButton.appendChild(camLabel);
   uiRoot.appendChild(camButton);
 
+  let lastCameraMode: string | null = null;
   const setCameraLabel = (name: string): void => {
+    lastCameraMode = name;
     camLabel.textContent = name.split('·')[0]?.trim() ?? name;
-    camButton.setAttribute('aria-label', `Kamera modu: ${name}. Değiştirmek için dokun.`);
+    camButton.setAttribute('aria-label', t('hud.cameraAriaWithMode', { mode: name }));
+  };
+  const refreshCameraLabel = (): void => {
+    if (lastCameraMode) setCameraLabel(lastCameraMode);
+    else {
+      camLabel.textContent = t('hud.camera');
+      camButton.setAttribute('aria-label', t('hud.cameraAria'));
+    }
   };
   const cycleCamera = (): void => {
     const name = engine.cycleCameraMode();
@@ -258,6 +272,12 @@ async function boot(): Promise<void> {
   engine.events.on('road:camera', ({ mode }) => setCameraLabel(mode));
   window.addEventListener('keydown', (event) => {
     if (event.key === 'c' || event.key === 'C') cycleCamera();
+  });
+
+  // Language switches repaint the shell in place (no reload).
+  const offLanguageChange = onLanguageChange(() => {
+    refreshCameraLabel();
+    syncCanvasLabel();
   });
 
   let dragPointer: number | null = null;
@@ -373,7 +393,7 @@ async function boot(): Promise<void> {
     clearAdvance();
     if (currentIndex >= LEVEL_COUNT) {
       hideLevelBanner();
-      showLevelBanner('Tüm bölümler tamamlandı! 🎉');
+      showLevelBanner(t('banner.allDone'));
       menu.refresh();
       return;
     }
@@ -405,7 +425,7 @@ async function boot(): Promise<void> {
 
     const seconds = (payload.timeMs / 1000).toFixed(1);
     showLevelBanner(
-      `Bölüm ${index} tamam! ${payload.stars} yıldız · ${seconds}s — sıradaki bölüm yükleniyor…`,
+      t('banner.levelComplete', { index, stars: payload.stars, seconds }),
     );
 
     clearAdvance();
@@ -429,17 +449,20 @@ async function boot(): Promise<void> {
   });
 
   // Stuck safety net: gameplay applied a one-off escape push; tell the player.
+  // The payload is a translation KEY (gameplay never owns copy).
   engine.events.on('road:stuck', ({ hint }) => {
-    showGearToast(hint);
+    showGearToast(t(hint));
   });
 
   // --- road HUD (timer + parking progress) ---------------------------------
   const roadHud = ensureRoadHud();
   if (roadHud) {
     let lastShown = '';
+    let lastElapsed = 0;
     engine.events.on('road:tick', ({ elapsedSeconds }) => {
+      lastElapsed = elapsedSeconds;
       // The fixed step fires 60x/s; only touch the DOM when the label changes.
-      const label = `${elapsedSeconds.toFixed(1)} sn`;
+      const label = formatDuration(elapsedSeconds);
       if (label === lastShown) return;
       lastShown = label;
       roadHud.time.textContent = label;
@@ -450,9 +473,15 @@ async function boot(): Promise<void> {
     });
     engine.events.on('level:loaded', () => {
       lastShown = '';
-      roadHud.time.textContent = '0.0 sn';
+      lastElapsed = 0;
+      roadHud.time.textContent = formatDuration(0);
       roadHud.barWrap.style.opacity = '0';
       roadHud.barFill.style.width = '0%';
+    });
+    // Re-render the timer when the language (and therefore number format) changes.
+    onLanguageChange(() => {
+      lastShown = '';
+      roadHud.time.textContent = formatDuration(lastElapsed);
     });
   }
 
@@ -460,17 +489,18 @@ async function boot(): Promise<void> {
     console.info('[boot] level failed', { reason });
     clearAdvance();
     hideLevelBanner();
-    const labels: Record<string, string> = {
-      barrier: 'Bariyere çarptın!',
-      cone: 'Trafik dubasına çarptın!',
-      vehicle: 'Araçla çarptın!',
+    const keys: Record<string, string> = {
+      barrier: 'crash.wall',
+      cone: 'crash.cone',
+      vehicle: 'crash.vehicle',
     };
-    showCrashWarning(lastCollisionTag ? labels[lastCollisionTag] ?? 'ÇARPTIN!' : 'ÇARPTIN!');
+    const key = lastCollisionTag ? keys[lastCollisionTag] : undefined;
+    showCrashWarning(t(key ?? 'crash.generic'));
   });
 
   engine.events.on('level:load-failed', ({ levelId, message }) => {
     console.error(`[boot] level "${levelId}" failed: ${message}`);
-    if (statusEl) statusEl.textContent = 'Sahne yüklenemedi';
+    if (statusEl) statusEl.textContent = t('boot.loadFailed');
   });
 
   // --- go ------------------------------------------------------------------
@@ -488,6 +518,7 @@ async function boot(): Promise<void> {
       clearAdvance();
       menu.dispose();
       orientationGate.dispose();
+      offLanguageChange();
       touch?.dispose();
       keyboard.dispose();
       engine.dispose();

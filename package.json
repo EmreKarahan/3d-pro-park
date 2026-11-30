@@ -15,6 +15,7 @@
     "verify:menu": "node tools/menu.cjs",
     "verify:orientation": "node tools/orientation.cjs",
     "verify:responsive": "node tools/responsive.cjs",
+    "check:i18n": "node scripts/check-i18n.ts",
     "icons": "node tools/make-icons.cjs"
   },
   "dependencies": {

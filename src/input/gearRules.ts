@@ -1,5 +1,6 @@
 import type { GearPosition } from './types';
 import { gearStore } from './gearStore';
+import { t } from '../i18n';
 
 /**
  * Shared gear-change rule used by every input path (touch buttons, keyboard,
@@ -65,7 +66,7 @@ export function requestGear(
   if (swapDirection && speedProvider) {
     const speed = Math.abs(speedProvider());
     if (speed > GEAR_SWAP_SPEED_LIMIT) {
-      showGearToast('Önce dur');
+      showGearToast(t('controls.gearStopToast'));
       return { changed: false, reason: 'speed' };
     }
   }

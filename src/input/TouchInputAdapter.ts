@@ -2,6 +2,7 @@ import type { GameInputState, GearPosition, InputAdapter } from './types';
 import { clampNumber } from './types';
 import { gearStore } from './gearStore';
 import { requestGear as requestGearRule } from './gearRules';
+import { onLanguageChange, t } from '../i18n';
 
 const STYLE_ID = 'park-input-styles';
 
@@ -299,6 +300,7 @@ export class TouchInputAdapter implements InputAdapter {
   /** Called when the horn button goes down/up (audio hooks in here). */
   private hornHandler: ((pressed: boolean) => void) | null = null;
   private unsubGear: (() => void) | null = null;
+  private unsubLanguage: (() => void) | null = null;
 
   private steerElement: HTMLElement | null = null;
   private wheelRotor: HTMLElement | null = null;
@@ -321,6 +323,8 @@ export class TouchInputAdapter implements InputAdapter {
     } else {
       this.bindExisting(this.container);
     }
+    this.refreshLabels();
+    this.unsubLanguage = onLanguageChange(() => this.refreshLabels());
   }
 
   /** Currently selected gear (shared store). */
@@ -373,6 +377,8 @@ export class TouchInputAdapter implements InputAdapter {
     this.bindings.length = 0;
     this.unsubGear?.();
     this.unsubGear = null;
+    this.unsubLanguage?.();
+    this.unsubLanguage = null;
     this.hornHandler?.(false);
     this.hornHandler = null;
     for (const node of this.ownedNodes) node.remove();
@@ -406,7 +412,7 @@ export class TouchInputAdapter implements InputAdapter {
     const wheel = this.createElement('div', 'park-input-wheel');
     wheel.setAttribute('data-input', 'steer');
     wheel.setAttribute('role', 'slider');
-    wheel.setAttribute('aria-label', 'Direksiyon');
+    wheel.setAttribute('aria-label', t('controls.steerAria'));
     wheel.setAttribute('aria-valuemin', '-1');
     wheel.setAttribute('aria-valuemax', '1');
     wheel.setAttribute('aria-valuenow', '0');
@@ -428,15 +434,15 @@ export class TouchInputAdapter implements InputAdapter {
     horn.type = 'button';
     horn.className = 'park-input-wheel__horn';
     horn.setAttribute('data-input', 'horn');
-    horn.setAttribute('aria-label', 'Korna');
-    horn.textContent = 'KORNA';
+    horn.setAttribute('aria-label', t('controls.hornAria'));
+    horn.textContent = t('controls.horn');
     rotor.appendChild(horn);
 
     rotor.appendChild(this.createElement('div', 'park-input-wheel__marker'));
     wheel.appendChild(rotor);
 
     const hint = this.createElement('span', 'park-input-wheel__hint');
-    hint.textContent = 'sürükle';
+    hint.textContent = t('controls.dragHint');
     wheel.appendChild(hint);
 
     this.wheelRotor = rotor;
@@ -459,7 +465,7 @@ export class TouchInputAdapter implements InputAdapter {
     button.type = 'button';
     button.className = className;
     button.setAttribute('data-input', action);
-    button.setAttribute('aria-label', action);
+    button.setAttribute('aria-label', label);
     button.textContent = label;
     return button;
   }
@@ -471,7 +477,7 @@ export class TouchInputAdapter implements InputAdapter {
       button.type = 'button';
       button.setAttribute('data-input', `gear-${gear.toLowerCase()}`);
       button.setAttribute('data-gear', gear);
-      button.setAttribute('aria-label', `gear ${gear}`);
+      button.setAttribute('aria-label', t('controls.gearAria', { gear }));
       button.setAttribute('aria-pressed', gear === gearStore.gear ? 'true' : 'false');
       button.textContent = gear;
       group.appendChild(button);
@@ -485,8 +491,8 @@ export class TouchInputAdapter implements InputAdapter {
     right.appendChild(this.createGearGroup());
 
     const pedals = this.createElement('div', 'park-input-pedals');
-    pedals.appendChild(this.createButton('brake', 'FREN', 'park-input-btn'));
-    pedals.appendChild(this.createButton('gas', 'GAZ', 'park-input-btn'));
+    pedals.appendChild(this.createButton('brake', t('controls.brake'), 'park-input-btn'));
+    pedals.appendChild(this.createButton('gas', t('controls.gas'), 'park-input-btn'));
     right.appendChild(pedals);
     return right;
   }
@@ -631,6 +637,38 @@ export class TouchInputAdapter implements InputAdapter {
     const degrees = -this.steerValue * 135;
     rotor.style.transform = `rotate(${degrees.toFixed(1)}deg)`;
     wheel?.setAttribute('aria-valuenow', this.steerValue.toFixed(2));
+  }
+
+  /**
+   * Re-applies the translated labels (called once at build and on every
+   * language change). Gear letters themselves are language-independent.
+   */
+  private refreshLabels(): void {
+    const root = this.ownedNodes[0] ?? this.container;
+    if (!root) return;
+    root.querySelector<HTMLElement>('[data-input="steer"]')?.setAttribute('aria-label', t('controls.steerAria'));
+    const horn = root.querySelector<HTMLElement>('[data-input="horn"]');
+    if (horn) {
+      horn.setAttribute('aria-label', t('controls.hornAria'));
+      horn.textContent = t('controls.horn');
+    }
+    const hint = root.querySelector<HTMLElement>('.park-input-wheel__hint');
+    if (hint) hint.textContent = t('controls.dragHint');
+    for (const [action, key] of [
+      ['brake', 'controls.brake'],
+      ['gas', 'controls.gas'],
+    ] as const) {
+      const button = root.querySelector<HTMLElement>(`[data-input="${action}"]`);
+      if (!button) continue;
+      const label = t(key);
+      button.textContent = label;
+      button.setAttribute('aria-label', label);
+    }
+    for (const gear of GEARS) {
+      root
+        .querySelector<HTMLElement>(`[data-input="gear-${gear.toLowerCase()}"]`)
+        ?.setAttribute('aria-label', t('controls.gearAria', { gear }));
+    }
   }
 
   private syncGearButtons(root: HTMLElement): void {
