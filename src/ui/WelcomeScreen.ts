@@ -18,6 +18,13 @@ export interface WelcomeScreenOptions {
   root: HTMLElement;
   onPlay(): void;
   onSettings(): void;
+  /**
+   * Exit requested and CONFIRMED. Returns true when the app actually closed
+   * (native) so the screen does not need to fall back to the thanks view.
+   */
+  onExit(): Promise<boolean>;
+  /** True when the runtime is a native Capacitor shell (changes exit copy). */
+  isNativeRuntime?(): boolean;
 }
 
 export class WelcomeScreen {
@@ -29,6 +36,16 @@ export class WelcomeScreen {
   private messageEl: HTMLElement | null = null;
   private subtitleEl: HTMLElement | null = null;
   private eyebrowEl: HTMLElement | null = null;
+  private exitButton: HTMLButtonElement | null = null;
+  private confirmModal: HTMLElement | null = null;
+  private confirmTitleEl: HTMLElement | null = null;
+  private confirmTextEl: HTMLElement | null = null;
+  private confirmCancelBtn: HTMLButtonElement | null = null;
+  private confirmOkBtn: HTMLButtonElement | null = null;
+  private thanksModal: HTMLElement | null = null;
+  private thanksTitleEl: HTMLElement | null = null;
+  private thanksTextEl: HTMLElement | null = null;
+  private thanksAgainBtn: HTMLButtonElement | null = null;
   private busy = false;
   private visible = false;
   private readonly offLanguageChange: () => void;
@@ -59,6 +76,8 @@ export class WelcomeScreen {
   /** Hides the screen. */
   hide(): void {
     this.visible = false;
+    if (this.confirmModal) this.confirmModal.hidden = true;
+    if (this.thanksModal) this.thanksModal.hidden = true;
     if (this.screen) this.screen.hidden = true;
   }
 
@@ -80,6 +99,16 @@ export class WelcomeScreen {
     this.messageEl = null;
     this.subtitleEl = null;
     this.eyebrowEl = null;
+    this.exitButton = null;
+    this.confirmModal = null;
+    this.confirmTitleEl = null;
+    this.confirmTextEl = null;
+    this.confirmCancelBtn = null;
+    this.confirmOkBtn = null;
+    this.thanksModal = null;
+    this.thanksTitleEl = null;
+    this.thanksTextEl = null;
+    this.thanksAgainBtn = null;
   }
 
   // --- internals -----------------------------------------------------------
@@ -169,7 +198,71 @@ export class WelcomeScreen {
 
     actions.append(play, settings);
 
-    screen.append(bg, mark, eyebrow, logo, message, subtitle, actions);
+    // --- exit (bottom right) ----------------------------------------------
+    const exit = document.createElement('button');
+    exit.type = 'button';
+    exit.className = 'park-welcome__exit';
+    exit.dataset['welcomeAction'] = 'exit';
+    exit.innerHTML = `<span aria-hidden="true">⏻</span>`;
+    const exitLabel = document.createElement('span');
+    exitLabel.className = 'park-welcome__exit-label';
+    exit.appendChild(exitLabel);
+    exit.addEventListener('click', () => this.openConfirm());
+
+    // --- exit confirmation modal ------------------------------------------
+    const confirm = document.createElement('div');
+    confirm.className = 'park-welcome__modal';
+    confirm.hidden = true;
+    confirm.setAttribute('role', 'alertdialog');
+    confirm.setAttribute('aria-modal', 'true');
+    const confirmCard = document.createElement('div');
+    confirmCard.className = 'park-welcome__card';
+    const confirmTitle = document.createElement('h2');
+    confirmTitle.className = 'park-welcome__card-title';
+    const confirmText = document.createElement('p');
+    confirmText.className = 'park-welcome__card-text';
+    const confirmActions = document.createElement('div');
+    confirmActions.className = 'park-welcome__card-actions';
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'park-welcome__btn';
+    cancelBtn.dataset['welcomeAction'] = 'exit-cancel';
+    cancelBtn.addEventListener('click', () => this.closeConfirm());
+    const okBtn = document.createElement('button');
+    okBtn.type = 'button';
+    okBtn.className = 'park-welcome__btn park-welcome__btn--danger';
+    okBtn.dataset['welcomeAction'] = 'exit-confirm';
+    okBtn.addEventListener('click', () => {
+      void this.confirmExit();
+    });
+    confirmActions.append(cancelBtn, okBtn);
+    confirmCard.append(confirmTitle, confirmText, confirmActions);
+    confirm.appendChild(confirmCard);
+
+    // --- thanks modal (web: the tab cannot be closed by script) -----------
+    const thanks = document.createElement('div');
+    thanks.className = 'park-welcome__modal';
+    thanks.hidden = true;
+    thanks.setAttribute('role', 'dialog');
+    thanks.setAttribute('aria-modal', 'true');
+    const thanksCard = document.createElement('div');
+    thanksCard.className = 'park-welcome__card';
+    const thanksTitle = document.createElement('h2');
+    thanksTitle.className = 'park-welcome__card-title';
+    const thanksText = document.createElement('p');
+    thanksText.className = 'park-welcome__card-text';
+    const thanksActions = document.createElement('div');
+    thanksActions.className = 'park-welcome__card-actions';
+    const againBtn = document.createElement('button');
+    againBtn.type = 'button';
+    againBtn.className = 'park-welcome__btn park-welcome__btn--primary';
+    againBtn.dataset['welcomeAction'] = 'play-again';
+    againBtn.addEventListener('click', () => this.closeThanks());
+    thanksActions.appendChild(againBtn);
+    thanksCard.append(thanksTitle, thanksText, thanksActions);
+    thanks.appendChild(thanksCard);
+
+    screen.append(bg, mark, eyebrow, logo, message, subtitle, actions, exit, confirm, thanks);
     this.root.appendChild(screen);
 
     this.screen = screen;
@@ -178,7 +271,59 @@ export class WelcomeScreen {
     this.messageEl = message;
     this.subtitleEl = subtitle;
     this.eyebrowEl = eyebrow;
+    this.exitButton = exit;
+    this.confirmModal = confirm;
+    this.confirmTitleEl = confirmTitle;
+    this.confirmTextEl = confirmText;
+    this.confirmCancelBtn = cancelBtn;
+    this.confirmOkBtn = okBtn;
+    this.thanksModal = thanks;
+    this.thanksTitleEl = thanksTitle;
+    this.thanksTextEl = thanksText;
+    this.thanksAgainBtn = againBtn;
     this.renderLabels();
+  }
+
+  /** Opens the "do you really want to quit?" step (always required). */
+  openConfirm(): void {
+    if (!this.confirmModal) return;
+    this.thanksModal && (this.thanksModal.hidden = true);
+    this.confirmModal.hidden = false;
+    this.confirmCancelBtn?.focus({ preventScroll: true });
+  }
+
+  closeConfirm(): void {
+    if (this.confirmModal) this.confirmModal.hidden = true;
+    this.exitButton?.focus({ preventScroll: true });
+  }
+
+  /** Confirmed exit: native closes; web falls back to the thanks screen. */
+  private async confirmExit(): Promise<void> {
+    if (this.confirmModal) this.confirmModal.hidden = true;
+    let closed = false;
+    try {
+      closed = await this.options.onExit();
+    } catch {
+      closed = false;
+    }
+    if (closed) return;
+
+    // Web: `window.close()` is ignored for tabs the script did not open, so
+    // show a proper goodbye instead of pretending to quit.
+    if (this.thanksModal) {
+      this.thanksModal.hidden = false;
+      this.thanksAgainBtn?.focus({ preventScroll: true });
+    }
+  }
+
+  /** "Play again" from the thanks view: back to the home screen. */
+  closeThanks(): void {
+    if (this.thanksModal) this.thanksModal.hidden = true;
+  }
+  /** True while a modal step of the exit flow is visible. */
+  get hasOpenModal(): boolean {
+    return !!(this.confirmModal && !this.confirmModal.hidden) ||
+      !!(this.thanksModal && !this.thanksModal.hidden);
   }
 
   /** Applies the current language to every copy element. */
@@ -193,6 +338,19 @@ export class WelcomeScreen {
       this.playButton.textContent = this.busy ? t('welcome.loading') : t('welcome.play');
       this.playButton.setAttribute('aria-label', t('welcome.playAria'));
     }
+    if (this.exitButton) {
+      this.exitButton.setAttribute('aria-label', t('welcome.exitAria'));
+      this.exitButton.title = t('welcome.exitAria');
+      const label = this.exitButton.querySelector<HTMLElement>('.park-welcome__exit-label');
+      if (label) label.textContent = t('welcome.exit');
+    }
+    if (this.confirmTitleEl) this.confirmTitleEl.textContent = t('welcome.exitTitle');
+    if (this.confirmTextEl) this.confirmTextEl.textContent = t('welcome.exitText');
+    if (this.confirmCancelBtn) this.confirmCancelBtn.textContent = t('welcome.exitCancel');
+    if (this.confirmOkBtn) this.confirmOkBtn.textContent = t('welcome.exitConfirm');
+    if (this.thanksTitleEl) this.thanksTitleEl.textContent = t('welcome.thanksTitle');
+    if (this.thanksTextEl) this.thanksTextEl.textContent = t('welcome.thanksText');
+    if (this.thanksAgainBtn) this.thanksAgainBtn.textContent = t('welcome.playAgain');
     if (this.screen) this.screen.setAttribute('aria-label', t('welcome.title'));
   }
 }

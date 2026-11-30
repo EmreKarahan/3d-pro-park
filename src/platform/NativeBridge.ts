@@ -40,6 +40,13 @@ interface AppPlugin {
     event: AppStateEvent,
     listener: () => void,
   ): Promise<{ remove: () => Promise<void> }>;
+  /** Android/iOS: closes the app (no-op / unsupported on iOS by policy). */
+  exitApp(): Promise<void>;
+  /** Hardware back button (Android). */
+  addListener(
+    event: 'backButton',
+    listener: (event: { canGoBack: boolean }) => void,
+  ): Promise<{ remove: () => Promise<void> }>;
 }
 
 type OrientationLockType =
@@ -236,6 +243,24 @@ export class NativeBridge {
   /** Registers a pause handler. Returns an unsubscribe function. */
   async onPause(listener: () => void): Promise<() => void> {
     return this.addAppListener('pause', listener);
+  }
+
+  /**
+   * Asks the OS to close the app. Only meaningful inside a Capacitor shell:
+   * Android honours it, iOS treats programmatic termination as unsupported
+   * (the platform itself refuses), and plain browsers always return `false`.
+   */
+  async exitApp(): Promise<boolean> {
+    if (!this.isNative) return false;
+    const plugin = await loadPlugin<AppPlugin>(PLUGIN_IDS.app);
+    if (!plugin || typeof plugin.exitApp !== 'function') return false;
+    try {
+      await plugin.exitApp();
+      return true;
+    } catch (error) {
+      console.debug('[native] exitApp failed', error);
+      return false;
+    }
   }
 
   private async addAppListener(event: AppStateEvent, listener: () => void): Promise<() => void> {

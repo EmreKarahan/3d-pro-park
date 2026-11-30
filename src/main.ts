@@ -15,6 +15,7 @@ import { OrientationGate, tryLockLandscape } from './ui/OrientationGate';
 import { WelcomeScreen } from './ui/WelcomeScreen';
 import { ensureResponsiveStyles } from './ui/responsiveStyles';
 import { vehicleRegistry } from './garage/VehicleRegistry';
+import { NativeBridge } from './platform/NativeBridge';
 import { audioSystem, type AudioSystem } from './audio/AudioSystem';
 import { formatDuration, onLanguageChange, setLanguage, getLanguage, formatNumber, LANGUAGE_INFO, t } from './i18n';
 
@@ -403,6 +404,7 @@ async function boot(): Promise<void> {
   });
 
   // --- welcome (home) screen -----------------------------------------------
+  const nativeBridge = new NativeBridge({ lockLandscape: false, hideStatusBar: false });
   const welcome = new WelcomeScreen({
     root: uiRoot,
     onPlay: () => {
@@ -422,6 +424,25 @@ async function boot(): Promise<void> {
       pushScreen('menu');
       menu.open('settings');
     },
+    onExit: async () => {
+      // Native shell: let the OS close the app (Android honours this).
+      if (nativeBridge.isNative) {
+        const closed = await nativeBridge.exitApp();
+        if (closed) return true;
+        return false;
+      }
+      // Plain browser: `window.close()` only works for script-opened windows.
+      // Try it, and report whether the page actually went away.
+      try {
+        window.close();
+      } catch {
+        /* ignored by the browser */
+      }
+      // Give the browser a moment; if we are still here, the tab stayed open.
+      await new Promise((resolve) => setTimeout(resolve, 120));
+      return window.closed;
+    },
+    isNativeRuntime: () => nativeBridge.isNative,
   });
 
   // --- browser back / history ---------------------------------------------
