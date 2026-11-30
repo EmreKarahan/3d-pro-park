@@ -51,15 +51,49 @@ export const CAR_2D_COLLISION_WIDTH = CAR_2D_WIDTH - 4; // 34
  */
 export const COLLISION_GRAZE_DEPTH = 1.5;
 /**
- * Touch vs crash. On a shallow wall/parked contact the car is STOPPED at the
- * contact pose (sub-step is rejected, speed zeroed) instead of failing. The
- * level only fails when the car ARRIVES at the contact with a committed
- * impact at or above this speed (2D units per fixed step). Max reverse is
- * 0.95, so any reverse-park touch - even floor-it reverse - only stalls; a
- * forward ram at >= 65% of top speed still crashes. This is what kills the
- * "Hiçbir şeye değmediğim halde ÇARPTIN" restart: with the sub-step rejected,
- * the box can never deepen into a parked car, and the painted bodies keep a
- * visible >= 2-unit gap at every stall.
+ * Crash threshold on the CLOSING speed (2D units per fixed step): the part of
+ * the car's velocity that points INTO the contacted surface, i.e.
+ * `-(v . MTV normal)`.
+ *
+ * Why closing speed and not absolute speed: the old rule required
+ * `|speed| >= 1.0`, but reverse caps at 0.95, so reversing into anything could
+ * never fail the level. Closing speed measures how hard the car actually hits.
+ *
+ * Value chosen from measured data (planner solutions of all 50 levels, walls +
+ * parked cars, contacts resampled every 0.2 units): legit contacts have a
+ * closing fraction p50=0.003, p90=0.064, p99=0.097, max=0.508 of the travel
+ * direction, all at shallow penetration (p99 0.30, max 0.31 units). Converted
+ * to game speed that is at most 0.79 units/step even when a mapped path is
+ * driven at FULL forward speed, and 0.48 in reverse. The threshold is set at
+ * 0.62 (40% of max forward 1.55), which is:
+ *   - above the legit p99 (0.15) and above the worst legit graze at half
+ *     throttle (0.39), so parking/leaning never fails;
+ *   - 65% of max reverse (0.95) and 40% of max forward, so a committed ram in
+ *     EITHER direction fails. One constant serves both directions (verified).
+ */
+export const CRASH_CLOSING_SPEED = 0.62;
+/**
+ * Speed-independent crash: an overlap this deep (2D units, more than half the
+ * car's width) is a real impact no matter how slowly it was reached. 4 units is
+ * ~10% of the car length; the de-penetration cap (0.5/frame) means a resting
+ * car can never drift into it, so wedged/leaning contact stays legal.
+ */
+export const HARD_PENETRATION_DEPTH = 4;
+/**
+ * Continuous-scrape crash: after this many seconds of uninterrupted, MOVING
+ * contact with the SAME collider while still pressing into it, the run fails
+ * (prevents "lean on the wall and grind through"). A resting/wedged car does
+ * not move, so its timer never advances (Level 41 wedge escape stays legal).
+ */
+export const SCRAPE_CRASH_SECONDS = 1.2;
+/**
+ * Minimum per-frame displacement for contact to count as "scraping" rather
+ * than "resting". Below this the scrape timer resets.
+ */
+export const SCRAPE_MIN_MOVE = 0.02;
+/**
+ * Legacy alias kept for the parked-touch tests: the fastest speed a
+ * NON-crashing touch may carry (reverse max 0.95 sits under it).
  */
 export const CAR_2D_TOUCH_IMPACT_SPEED = 1.0;
 /**

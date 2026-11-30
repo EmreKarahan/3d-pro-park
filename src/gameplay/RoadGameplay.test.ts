@@ -123,7 +123,7 @@ describe('RoadGameplay touch vs crash (ghost fix)', () => {
     return { gameplay, crashes, stuckHints };
   }
 
-  it('floor-it reverse into the parked neighbour never crashes', () => {
+  it('a slow reverse touch into the parked neighbour never crashes', () => {
     const { gameplay, crashes } = level37Gameplay();
     const st = gameplay.state;
     st.x = GHOST_POSE.x;
@@ -134,20 +134,42 @@ describe('RoadGameplay touch vs crash (ghost fix)', () => {
     // already valid; in-game the player is long past grace at this point).
     for (let i = 0; i < 32; i += 1) gameplay.update(1 / 60, input());
 
-    // Hold reverse full throttle for 4 s pressing into the corner.
-    for (let i = 0; i < 240; i += 1) {
-      gameplay.update(1 / 60, input({ gear: 'R', reverse: true, throttle: 1 }));
+    // A PARKING-speed reverse press for 1.5 s: speed peaks at ~0.35 units/step,
+    // far below CRASH_CLOSING_SPEED (0.62). A touch/lean must never fail.
+    for (let i = 0; i < 90; i += 1) {
+      gameplay.update(1 / 60, input({ gear: 'R', reverse: true, throttle: 0.1 }));
+      expect(Math.abs(st.speed)).toBeLessThan(0.45);
       expect(gameplay.isFailed, `failed at step ${i}: ${crashes.join(',')}`).toBe(false);
-      // Slide + de-penetration keep the overlap bounded: the car leans on the
-      // neighbour but NEVER sinks deep enough to be a real crash.
+      // Slide + de-penetration keep the overlap bounded.
       expect(gameplay.staticContactDepth, `sank at step ${i}`).toBeLessThan(1.5);
     }
     expect(gameplay.collisionCount).toBe(0);
     expect(crashes).toEqual([]);
     // It must have actually TOUCHED (otherwise the test proves nothing).
-    // (The car MAY now slide along the body instead of freezing in place -
-    // that tangential motion is exactly the escape path.)
     expect(gameplay.lastGraze).not.toBeNull();
+  });
+
+  it('a floor-it REVERSE ram into the parked row IS a crash', () => {
+    // The old stop-at-contact policy could never fail in reverse (reverse max
+    // 0.95 < the old 1.0 absolute-speed threshold). Closing speed fixes that:
+    // reverse max is 65% above CRASH_CLOSING_SPEED.
+    const { gameplay, crashes } = level37Gameplay();
+    const st = gameplay.state;
+    // Clear of the slot neighbour, nose along +x, then reverse hard into the
+    // parked row at y=470 (approach from y=430).
+    st.x = 550;
+    st.y = 425;
+    st.angle = -Math.PI / 2; // nose toward -y, tail toward the row
+    st.speed = 0;
+    for (let i = 0; i < 32; i += 1) gameplay.update(1 / 60, input());
+    let steps = 0;
+    while (!gameplay.isFailed && steps < 600) {
+      gameplay.update(1 / 60, input({ gear: 'R', reverse: true, throttle: 1 }));
+      steps += 1;
+    }
+    expect(gameplay.isFailed, 'full-throttle reverse ram must crash').toBe(true);
+    expect(crashes.length).toBe(1);
+    expect(crashes[0]).toContain('parked');
   });
 
   it('a real high-speed impact into a barrier still fails', () => {

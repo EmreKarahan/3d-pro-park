@@ -139,6 +139,10 @@ function runScenario(level: RoadLevel, label: string, box: ReturnType<typeof sta
     for (let i = 0; i < MAX_STEPS; i += 1) {
       gameplay.update(1 / 60, strategy.input);
       moved = Math.max(moved, Math.hypot(st.x - x0, st.y - y0));
+      // The contract is "can the car get 8 units away from the contacted
+      // object". Once it has, a later full-throttle crash into ANOTHER parked
+      // car is correct behaviour, not an escape failure.
+      if (moved >= ESCAPE_UNITS) break;
       if (gameplay.isFailed) {
         const fatal = crashes[0] ?? 'unknown';
         if (fatal.startsWith('mover:') || fatal.startsWith('cone:')) return 'skipped';
