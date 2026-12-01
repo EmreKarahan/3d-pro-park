@@ -54,14 +54,15 @@ afterEach(() => {
 });
 
 describe('language metadata', () => {
-  it('ships English + Turkish + German + French with English as the default', () => {
+  it('ships English + Turkish + German + French + Spanish with English as the default', () => {
     expect(DEFAULT_LANGUAGE).toBe('en');
-    expect(SUPPORTED_LANGUAGES).toEqual(['en', 'tr', 'de', 'fr']);
+    expect(SUPPORTED_LANGUAGES).toEqual(['en', 'tr', 'de', 'fr', 'es']);
     expect(LANGUAGE_INFO.map((entry) => entry.label)).toEqual([
       'English',
       'Türkçe',
       'Deutsch',
       'Français',
+      'Español',
     ]);
   });
 

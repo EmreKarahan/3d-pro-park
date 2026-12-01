@@ -3,6 +3,7 @@ import { en } from './locales/en';
 import { tr } from './locales/tr';
 import { de } from './locales/de';
 import { fr } from './locales/fr';
+import { es } from './locales/es';
 import { LANGUAGE_INFO, SUPPORTED_LANGUAGES, setLanguage, t } from './index';
 import type { TranslationLeaf, TranslationTree } from './types';
 
@@ -75,6 +76,7 @@ describe.each([
   ['tr', tr],
   ['de', de],
   ['fr', fr],
+  ['es', es],
 ] as const)('dictionary parity: %s', (code, dictionary) => {
   it('has exactly the English key set', () => {
     const own = paths(dictionary);
@@ -113,6 +115,28 @@ function ownLeaf(tree: TranslationTree, path: string): TranslationLeaf | undefin
   if (typeof node === 'string') return node;
   if (node && typeof node === 'object') return node as TranslationLeaf;
   return undefined;
+}
+
+/** Every `[dotted path, value]` pair of a dictionary (plural records expanded). */
+function allLeaves(tree: TranslationTree, prefix = ''): Array<[string, string]> {
+  const out: Array<[string, string]> = [];
+  for (const [key, value] of Object.entries(tree)) {
+    const path = prefix ? `${prefix}.${key}` : key;
+    if (typeof value === 'string') {
+      out.push([path, value]);
+      continue;
+    }
+    if (value && typeof value === 'object') {
+      const entries = Object.entries(value);
+      const isPlural = entries.length > 0 && entries.every(([k, v]) => /^(zero|one|two|few|many|other)$/.test(k) && typeof v === 'string');
+      if (isPlural) {
+        for (const [form, text] of entries) out.push([`${path}.${form}`, String(text)]);
+        continue;
+      }
+      out.push(...allLeaves(value as TranslationTree, path));
+    }
+  }
+  return out;
 }
 
 describe('german is registered and selectable', () => {
@@ -213,6 +237,67 @@ describe('french is registered and selectable', () => {
     setLanguage('fr');
     expect(t('level.remaining', { n: 1 })).toBe('1 niveau restant');
     expect(t('level.remaining', { n: 7 })).toBe('7 niveaux restants');
+    setLanguage('en');
+  });
+});
+
+describe('spanish is registered and selectable', () => {
+  it('is listed among the supported languages', () => {
+    expect(SUPPORTED_LANGUAGES).toContain('es');
+    expect(SUPPORTED_LANGUAGES.indexOf('es')).toBeGreaterThan(0);
+  });
+
+  it('the picker shows it as "Español"', () => {
+    const info = LANGUAGE_INFO.find((entry) => entry.code === 'es');
+    expect(info?.label).toBe('Español');
+  });
+
+  it('switching to Spanish translates the UI and keeps brand copy', () => {
+    setLanguage('es');
+    expect(t('welcome.play')).toBe('Jugar');
+    expect(t('welcome.exitCancel')).toBe('Seguir jugando');
+    expect(t('welcome.exitConfirm')).toBe('Salir');
+    expect(t('menu.tabs.settings')).toBe('Ajustes');
+    expect(t('level.1.name')).toBe('Primeros pasos');
+    expect(t('level.5.name')).toBe('Marcha atrás');
+    expect(t('level.50.name')).toBe('Final de leyenda');
+    expect(t('vehicle.truck.name')).toBe('Camión de carga');
+    expect(t('controls.gearStopToast')).toBe('Detente primero');
+    expect(t('level.title', { n: 5 })).toBe('Nivel 5');
+    expect(t('hud.level', { n: 3, total: 50 })).toBe('Nivel 3/50');
+    expect(t('welcome.wordmarkAccent')).toBe('Pro');
+    setLanguage('en');
+  });
+
+  it('every opening ¿ / ¡ is paired with its closing mark', () => {
+    setLanguage('es');
+    const all = allLeaves(es as TranslationTree);
+    for (const [path, value] of all) {
+      const opensQ = (value.match(/¿/g) ?? []).length;
+      expect(opensQ, `${path}: "¿" without "?"`).toBe((value.match(/\?/g) ?? []).length);
+      const opensE = (value.match(/¡/g) ?? []).length;
+      expect(opensE, `${path}: "¡" without "!"`).toBe((value.match(/!/g) ?? []).length);
+      // Neither mark may ever start a *continued* line inside a sentence.
+      expect(value, `${path} starts with a bare "?"`).not.toMatch(/^\?/);
+      expect(value, `${path} starts with a bare "!"`).not.toMatch(/^!/);
+    }
+    setLanguage('en');
+  });
+
+  it('uses neutral vocabulary (estacionar family, not Spain-only "aparcar")', () => {
+    const texts = allLeaves(es as TranslationTree)
+      .map(([, value]) => value)
+      .join(' ')
+      .toLowerCase();
+    expect(texts).not.toContain('aparcar');
+    expect(texts).not.toContain('aparcamiento');
+    expect(texts).toContain('estaciona');
+  });
+
+  it('Spanish plural forms work through Intl.PluralRules', () => {
+    setLanguage('es');
+    expect(t('level.remaining', { n: 1 })).toBe('1 nivel restante');
+    expect(t('level.remaining', { n: 7 })).toBe('7 niveles restantes');
     setLanguage('en');
   });
 });

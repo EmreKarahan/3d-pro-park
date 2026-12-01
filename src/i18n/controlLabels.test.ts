@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { de } from './locales/de';
 import { en } from './locales/en';
+import { es } from './locales/es';
 import { fr } from './locales/fr';
 import { tr } from './locales/tr';
 import type { TranslationTree } from './types';
@@ -35,6 +36,7 @@ describe.each([
   ['tr', tr],
   ['de', de],
   ['fr', fr],
+  ['es', es],
 ] as const)('control labels fit their buttons: %s', (code, dictionary) => {
   it('keeps every fixed-size control label short', () => {
     const map = new Map(leaves(dictionary));
