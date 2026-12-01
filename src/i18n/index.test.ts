@@ -54,10 +54,10 @@ afterEach(() => {
 });
 
 describe('language metadata', () => {
-  it('ships English + Turkish with English as the default', () => {
+  it('ships English + Turkish + German with English as the default', () => {
     expect(DEFAULT_LANGUAGE).toBe('en');
-    expect(SUPPORTED_LANGUAGES).toEqual(['en', 'tr']);
-    expect(LANGUAGE_INFO.map((entry) => entry.label)).toEqual(['English', 'Türkçe']);
+    expect(SUPPORTED_LANGUAGES).toEqual(['en', 'tr', 'de']);
+    expect(LANGUAGE_INFO.map((entry) => entry.label)).toEqual(['English', 'Türkçe', 'Deutsch']);
   });
 
   it('defaults to English when nothing is stored', () => {

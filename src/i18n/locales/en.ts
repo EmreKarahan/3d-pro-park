@@ -159,5 +159,4 @@ export const en: TranslationTree = {
     pickup: { name: 'Campus Pickup', feel: 'Heavy · wide body' },
     truck: { name: 'Cargo Truck', feel: 'Longest · slow turning' },
   },
-  ...levelNameTree(EN_LEVEL_NAMES),
 };
