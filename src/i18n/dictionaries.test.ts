@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { en } from './locales/en';
 import { tr } from './locales/tr';
 import { de } from './locales/de';
+import { fr } from './locales/fr';
 import { LANGUAGE_INFO, SUPPORTED_LANGUAGES, setLanguage, t } from './index';
 import type { TranslationLeaf, TranslationTree } from './types';
 
@@ -73,6 +74,7 @@ const EN_PATHS = paths(en);
 describe.each([
   ['tr', tr],
   ['de', de],
+  ['fr', fr],
 ] as const)('dictionary parity: %s', (code, dictionary) => {
   it('has exactly the English key set', () => {
     const own = paths(dictionary);
@@ -114,8 +116,9 @@ function ownLeaf(tree: TranslationTree, path: string): TranslationLeaf | undefin
 }
 
 describe('german is registered and selectable', () => {
-  it('is listed after the existing languages', () => {
-    expect(SUPPORTED_LANGUAGES).toEqual(['en', 'tr', 'de']);
+  it('is listed among the supported languages', () => {
+    expect(SUPPORTED_LANGUAGES).toContain('de');
+    expect(SUPPORTED_LANGUAGES.indexOf('de')).toBeGreaterThan(0);
   });
 
   it('the picker shows it as "Deutsch"', () => {
@@ -145,6 +148,71 @@ describe('german is registered and selectable', () => {
     setLanguage('de');
     expect(t('level.remaining', { n: 1 })).toBe('1 Level übrig');
     expect(t('level.remaining', { n: 7 })).toBe('7 Level übrig');
+    setLanguage('en');
+  });
+});
+
+describe('french is registered and selectable', () => {
+  it('is listed among the supported languages', () => {
+    expect(SUPPORTED_LANGUAGES).toContain('fr');
+    expect(SUPPORTED_LANGUAGES.indexOf('fr')).toBeGreaterThan(0);
+  });
+
+  it('the picker shows it as "Français"', () => {
+    const info = LANGUAGE_INFO.find((entry) => entry.code === 'fr');
+    expect(info?.label).toBe('Français');
+  });
+
+  it('switching to French translates the UI and keeps brand copy', () => {
+    setLanguage('fr');
+    expect(t('welcome.play')).toBe('Jouer');
+    expect(t('welcome.exitConfirm')).toBe('Quitter');
+    expect(t('welcome.exitCancel')).toBe('Continuer');
+    expect(t('menu.tabs.settings')).toBe('Réglages');
+    expect(t('level.1.name')).toBe('Premiers pas');
+    expect(t('level.4.name')).toBe('Créneau');
+    expect(t('level.50.name')).toBe('Finale légendaire');
+    expect(t('vehicle.truck.name')).toBe('Camion de fret');
+    expect(t('controls.gearStopToast')).toBe('Arrête-toi d’abord');
+    expect(t('level.title', { n: 5 })).toBe('Niveau 5');
+    expect(t('hud.level', { n: 3, total: 50 })).toBe('Niveau 3/50');
+    expect(t('welcome.wordmarkAccent')).toBe('Pro');
+    setLanguage('en');
+  });
+
+  it('keeps French narrow-no-break spaces before ! ? : so lines never start with punctuation', () => {
+    setLanguage('fr');
+    const lines = [
+      t('welcome.message'),
+      t('welcome.exitTitle'),
+      t('welcome.thanksTitle'),
+      t('crash.generic'),
+      t('crash.wall'),
+      t('crash.cone'),
+      t('crash.vehicle'),
+      t('hud.cameraAriaWithMode', { mode: 'X' }),
+      t('banner.allDone'),
+      t('banner.levelComplete', { index: 1, stars: 3, seconds: '12.0' }),
+      t('garage.dragHint'),
+      t('boot.containerMissing'),
+    ].filter((line): line is string => typeof line === 'string');
+    for (const line of lines) {
+      // A plain space before French punctuation is a typography bug.
+      expect(line, line).not.toMatch(/ [!:?;]/);
+      // …it must be a narrow no-break space (or a no-break space).
+      for (const match of line.matchAll(/([!:?;])/g)) {
+        const char = line[match.index! - 1];
+        if (char === undefined || !/[A-Za-zÀ-ÿ\d…»]/.test(char)) continue;
+        expect(['\u202F', '\u00A0'], `${line} before "${match[1]}"`).toContain(char);
+      }
+    }
+    setLanguage('en');
+  });
+
+  it('French plural forms work through Intl.PluralRules', () => {
+    setLanguage('fr');
+    expect(t('level.remaining', { n: 1 })).toBe('1 niveau restant');
+    expect(t('level.remaining', { n: 7 })).toBe('7 niveaux restants');
     setLanguage('en');
   });
 });

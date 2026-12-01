@@ -1,6 +1,7 @@
 import { en } from './locales/en';
 import { tr } from './locales/tr';
 import { de } from './locales/de';
+import { fr } from './locales/fr';
 import {
   DEFAULT_LANGUAGE,
   SUPPORTED_LANGUAGES,
@@ -30,7 +31,7 @@ import {
 export const LANGUAGE_STORAGE_KEY = 'park.language';
 
 /** Registry: a new language is one entry here. */
-const BUNDLED_DICTIONARIES: Record<Language, TranslationTree> = { en, tr, de };
+const BUNDLED_DICTIONARIES: Record<Language, TranslationTree> = { en, tr, de, fr };
 const dictionaries: Record<Language, TranslationTree> = { ...BUNDLED_DICTIONARIES };
 
 /**

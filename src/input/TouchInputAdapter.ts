@@ -224,7 +224,7 @@ const INPUT_STYLES = `
     --ctl-edge: clamp(8px, 2.4vw, 14px);
     --ctl-gap: clamp(8px, 2.6vw, 12px);
     --ctl-wheel: clamp(92px, 25.5vw, 132px);
-    --ctl-pedal-w: clamp(48px, 12.4vw, 64px);
+    --ctl-pedal-w: clamp(56px, 14vw, 64px);
     --ctl-brake-h: clamp(60px, 15vw, 84px);
     --ctl-gas-h: clamp(76px, 19vw, 104px);
     --ctl-gear: clamp(44px, 11.2vw, 50px);

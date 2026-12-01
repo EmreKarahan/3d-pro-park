@@ -10,10 +10,10 @@
  */
 
 /** Languages the game ships with today. */
-export type Language = 'en' | 'tr' | 'de';
+export type Language = 'en' | 'tr' | 'de' | 'fr';
 
 /** Every language the build will ever show, in menu order. */
-export const SUPPORTED_LANGUAGES: readonly Language[] = ['en', 'tr', 'de'];
+export const SUPPORTED_LANGUAGES: readonly Language[] = ['en', 'tr', 'de', 'fr'];
 
 /** Default language on a fresh install (never auto-detected). */
 export const DEFAULT_LANGUAGE: Language = 'en';
