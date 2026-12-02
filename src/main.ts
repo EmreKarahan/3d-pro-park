@@ -118,7 +118,12 @@ function hideCrashWarning(): void {
     crashTimer = null;
   }
   const node = document.getElementById(CRASH_WARNING_ID);
-  if (node) node.style.display = 'none';
+  if (node) {
+    node.style.display = 'none';
+    // Clear the copy too: a screenshot of the fresh run must not contain the
+    // previous "ÇARPTIN" message even while the node is hidden.
+    node.textContent = '';
+  }
 }
 
 function showLevelBanner(text: string): void {

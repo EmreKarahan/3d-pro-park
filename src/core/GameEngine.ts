@@ -1021,7 +1021,6 @@ export class GameEngine {
 
     const update = (dt: number, input: GameInputState): void => {
       if (!(dt > 0)) return;
-      this.simSeconds += dt;
 
       if (session.graceRemaining > 0) session.graceRemaining = Math.max(0, session.graceRemaining - dt);
 
@@ -1175,6 +1174,10 @@ export class GameEngine {
 
     const level = this.level;
     if (!level) return;
+
+    // One simulation clock for every level type: the crash message delay and
+    // pending restarts are measured against it.
+    this.simSeconds += fixedDelta;
 
     if (level.gameplay) {
       const input = this.input.getState();
