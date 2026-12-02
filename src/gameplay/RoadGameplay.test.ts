@@ -8,7 +8,7 @@ import {
   CAR_2D_LENGTH,
   CAR_2D_WIDTH,
 } from '../content/street/streetConstants';
-import { crashMessageKeyForTag, vehicleFootprint } from './collisionRules';
+import { crashMessageKeyForTag, DEFAULT_VEHICLE_BODY_SHAPE, vehicleBodyShape, vehicleFootprint } from './collisionRules';
 import type { RoadLevel } from '../content/roads/levels';
 import type { GameInputState } from '../input/types';
 
@@ -150,9 +150,10 @@ describe('zero tolerance: contact = crash', () => {
     const crashes: string[] = [];
     const gameplay = makeGameplay(arena('wall'), crashes);
     const st = gameplay.state;
-    // Target wall face at x=660. Car long axis along y, left side at x=659.5.
+    // Target wall face at x=660. Car long axis along y; its flat flank sits
+    // at vehicleBodyShape().halfWidth, so 0.5 units of REAL gap remain.
     st.angle = Math.PI / 2;
-    st.x = 660 - 0.5 - CAR_2D_COLLISION_WIDTH / 2;
+    st.x = 660 - 0.5 - vehicleBodyShape().halfWidth;
     st.y = 200;
     st.speed = 0;
     burnGrace(gameplay);
@@ -217,16 +218,29 @@ describe('zero tolerance: contact = crash', () => {
   });
 });
 
-describe('collision box = visible body', () => {
-  it('is 78x38 and comes from the shared visible footprint', () => {
+describe('collider shape contracts', () => {
+  it('the mesh normalises to 78x38 (full bbox, mirrors included)', () => {
     expect(CAR_2D_COLLISION_LENGTH).toBe(CAR_2D_LENGTH);
     expect(CAR_2D_COLLISION_WIDTH).toBe(CAR_2D_WIDTH);
     expect(vehicleFootprint()).toEqual({ length: 78, width: 38 });
   });
 
-  it('a new garage definition gets the same footprint without code changes', () => {
+  it('the collider is the chamfered body INSIDE that mesh box', () => {
+    for (const model of ['compact', 'pickup', 'sport', 'suv2', 'suv4', 'truck']) {
+      const shape = vehicleBodyShape(model);
+      expect(shape.halfLength, `${model} length`).toBeLessThanOrEqual(CAR_2D_LENGTH / 2);
+      expect(shape.halfWidth, `${model} width`).toBeLessThanOrEqual(CAR_2D_WIDTH / 2);
+      expect(shape.chamfer, `${model} chamfer`).toBeGreaterThan(0);
+    }
+  });
+
+  it('an unknown garage definition falls back to the conservative default shape', () => {
     const fake = { id: 'future_wide_truck', lengthM: 9.9, widthM: 4.4 };
+    // Mesh normalisation stays 78x38 for every model...
     expect(vehicleFootprint(fake)).toEqual({ length: 78, width: 38 });
+    // ...and its collider falls back to the measured-safe default until a
+    // profile is added (no collision-code change needed).
+    expect(vehicleBodyShape('future_wide_truck')).toEqual(DEFAULT_VEHICLE_BODY_SHAPE);
   });
 
   it('maps every collision kind to one central i18n key', () => {
