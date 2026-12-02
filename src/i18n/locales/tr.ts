@@ -116,7 +116,7 @@ export const tr: TranslationTree = {
     generic: 'ÇARPTIN!',
     wall: 'Bariyere çarptın!',
     cone: 'Trafik dubasına çarptın!',
-    vehicle: 'Araçla çarptın!',
+    vehicle: 'Araçla çarpıştın!',
   },
   banner: {
     allDone: 'Tüm bölümler tamamlandı! 🎉',
