@@ -138,6 +138,21 @@ export function checkCircleOBBCollision(
   h: number,
   angle: number,
 ): boolean {
+  return circleOBBPenetration(circle, cx, cy, w, h, angle) > 0;
+}
+
+/**
+ * Circle-vs-OBB overlap depth (0 when merely touching or separated). Used by
+ * the zero-tolerance rule: any positive depth above the noise epsilon crashes.
+ */
+export function circleOBBPenetration(
+  circle: { x: number; y: number; r: number },
+  cx: number,
+  cy: number,
+  w: number,
+  h: number,
+  angle: number,
+): number {
   const dx = circle.x - cx;
   const dy = circle.y - cy;
   const cos = Math.cos(-angle);
@@ -148,7 +163,6 @@ export function checkCircleOBBCollision(
   const closestX = Math.max(-w / 2, Math.min(w / 2, localX));
   const closestY = Math.max(-h / 2, Math.min(h / 2, localY));
 
-  const distX = localX - closestX;
-  const distY = localY - closestY;
-  return distX * distX + distY * distY < circle.r * circle.r;
+  const dist = Math.hypot(localX - closestX, localY - closestY);
+  return circle.r - dist;
 }

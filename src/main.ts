@@ -1,7 +1,6 @@
 import { GameEngine } from './core/GameEngine';
 import { APP_CONFIG } from './config/appConfig';
 import { KeyboardInputAdapter } from './input/KeyboardInputAdapter';
-import { showGearToast } from './input/gearRules';
 import { TouchInputAdapter } from './input/TouchInputAdapter';
 import { JsonVehicleRepository } from './content/cars/JsonVehicleRepository';
 import { LEVEL_COUNT } from './content/maps/MapGenerator';
@@ -17,6 +16,7 @@ import { ensureResponsiveStyles } from './ui/responsiveStyles';
 import { vehicleRegistry } from './garage/VehicleRegistry';
 import { NativeBridge } from './platform/NativeBridge';
 import { audioSystem, type AudioSystem } from './audio/AudioSystem';
+import { crashMessageKeyForTag } from './gameplay/collisionRules';
 import { formatDuration, onLanguageChange, setLanguage, getLanguage, formatNumber, LANGUAGE_INFO, t } from './i18n';
 
 /**
@@ -51,7 +51,8 @@ function wantsTouchOverlay(): boolean {
 }
 
 const CRASH_WARNING_ID = 'crash-warning';
-const CRASH_WARNING_MS = 1200;
+/** Matches the restart delay: the banner never survives into the new run. */
+const CRASH_WARNING_MS = 900;
 const LEVEL_BANNER_ID = 'level-banner';
 let crashTimer: number | null = null;
 
@@ -109,6 +110,15 @@ function showCrashWarning(text: string): void {
     const node = document.getElementById(CRASH_WARNING_ID);
     if (node) node.style.display = 'none';
   }, CRASH_WARNING_MS);
+}
+
+function hideCrashWarning(): void {
+  if (crashTimer !== null) {
+    window.clearTimeout(crashTimer);
+    crashTimer = null;
+  }
+  const node = document.getElementById(CRASH_WARNING_ID);
+  if (node) node.style.display = 'none';
 }
 
 function showLevelBanner(text: string): void {
@@ -533,6 +543,8 @@ async function boot(): Promise<void> {
     }
     clearAdvance();
     hideLevelBanner();
+    // A fresh run must never show the previous crash message.
+    hideCrashWarning();
     updateStatus();
     menu.setCurrentLevel(levelId);
     console.info(`[boot] level "${levelId}" loaded`, { colliders: engine.colliders.length });
@@ -572,12 +584,6 @@ async function boot(): Promise<void> {
     lastCollisionTag = tag;
   });
 
-  // Stuck safety net: gameplay applied a one-off escape push; tell the player.
-  // The payload is a translation KEY (gameplay never owns copy).
-  engine.events.on('road:stuck', ({ hint }) => {
-    showGearToast(t(hint));
-  });
-
   // --- road HUD (timer + parking progress) ---------------------------------
   const roadHud = ensureRoadHud();
   if (roadHud) {
@@ -613,13 +619,7 @@ async function boot(): Promise<void> {
     console.info('[boot] level failed', { reason });
     clearAdvance();
     hideLevelBanner();
-    const keys: Record<string, string> = {
-      barrier: 'crash.wall',
-      cone: 'crash.cone',
-      vehicle: 'crash.vehicle',
-    };
-    const key = lastCollisionTag ? keys[lastCollisionTag] : undefined;
-    showCrashWarning(t(key ?? 'crash.generic'));
+    showCrashWarning(t(crashMessageKeyForTag(lastCollisionTag)));
   });
 
   engine.events.on('level:load-failed', ({ levelId, message }) => {

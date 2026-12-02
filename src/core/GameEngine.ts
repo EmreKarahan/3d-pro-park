@@ -51,6 +51,10 @@ import {
 import { buildRoadEnvironment } from '../rendering/RoadEnvironment';
 import { RoadCameraRig } from '../rendering/RoadCameraRig';
 import { RoadGameplay, type CollisionDebug } from '../gameplay/RoadGameplay';
+import {
+  CRASH_RESTART_DELAY_SECONDS,
+  collisionTag,
+} from '../gameplay/collisionRules';
 import { roadLevelFromId, to3DX, to3DZ } from '../content/roads/levels';
 import { vehicleRegistry } from '../garage/VehicleRegistry';
 import type { StreetLevel } from '../content/street/streetLevel';
@@ -75,8 +79,6 @@ export type EngineEvents = {
   'road:parking': { levelId: string; progress: number; inside: boolean };
   /** Road levels: current camera mode name. */
   'road:camera': { mode: string };
-  /** Road levels: stuck safety net fired (escape push applied, show hint). */
-  'road:stuck': { hint: string };
   /** Normalised speed + brake state, every fixed step (audio). */
   'drive:state': { speed01: number; braking: boolean };
   /** A collision happened this step (audio). */
@@ -168,6 +170,8 @@ export class GameEngine {
   private simSeconds = 0;
   /** Level id queued for a collision restart (handled between fixed steps). */
   private pendingRestart: string | null = null;
+  /** Simulation time at which the queued restart may run (crash message). */
+  private pendingRestartAt = 0;
   /** Seconds after spawn during which contacts are ignored. */
   private readonly spawnGraceSeconds = 0.6;
 
@@ -352,6 +356,7 @@ export class GameEngine {
     // restart from the previous level could fire afterwards and replace the
     // level the player just picked.
     this.pendingRestart = null;
+    this.pendingRestartAt = 0;
     this.disposeLevel();
 
     try {
@@ -776,11 +781,16 @@ export class GameEngine {
         }
       },
       onCollision: (kind, detail) => {
-        const tag = kind === 'wall' ? 'barrier' : kind === 'cone' ? 'cone' : 'vehicle';
-        this.events.emit('vehicle:collision', { colliderId: detail, tag, penetration: 0 });
+        this.events.emit('vehicle:collision', {
+          colliderId: detail,
+          tag: collisionTag(kind),
+          penetration: 0,
+        });
+        // Show the crash message first, then restart (never at the same frame).
         if (!this.pendingRestart) {
           this.events.emit('level:failed', { levelId, reason: 'collision' });
           this.pendingRestart = levelId;
+          this.pendingRestartAt = this.simSeconds + CRASH_RESTART_DELAY_SECONDS;
         }
       },
       onComplete: (result) => {
@@ -797,7 +807,6 @@ export class GameEngine {
       onObjectiveChange: ({ progress, inside }) => {
         this.events.emit('road:parking', { levelId, progress, inside });
       },
-      onStuck: (hint) => this.events.emit('road:stuck', { hint }),
     });
     sessionRef = session;
 
@@ -1027,6 +1036,7 @@ export class GameEngine {
               session.failed = true;
               this.events.emit('level:failed', { levelId: map.id, reason: 'collision' });
               this.pendingRestart = map.id;
+              this.pendingRestartAt = this.simSeconds + CRASH_RESTART_DELAY_SECONDS;
             }
           }
         }
@@ -1129,8 +1139,9 @@ export class GameEngine {
     // A queued restart is handled between steps so we never dispose the level
     // from inside its own update().
     const restartId = this.pendingRestart;
-    if (restartId !== null) {
+    if (restartId !== null && this.simSeconds >= this.pendingRestartAt) {
       this.pendingRestart = null;
+      this.pendingRestartAt = 0;
       this.loop.stop();
       void this.loadLevel(restartId).finally(() => {
         if (!this.disposed && this.started) this.loop.start();
