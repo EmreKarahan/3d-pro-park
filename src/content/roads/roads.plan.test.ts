@@ -23,7 +23,9 @@ describe('road levels (reference plan.js)', () => {
       const failures: string[] = [];
       raw.forEach((_source, index) => {
         const level = roadLevelAt(index);
-        if (!planPath(level)) failures.push(`#${index + 1} ${level.nameKey}`);
+        // Plan with a 1-unit safety margin so the returned solution is not a
+        // hairline graze that zero tolerance would turn into a crash.
+        if (!planPath(level, 1)) failures.push(`#${index + 1} ${level.nameKey}`);
       });
       expect(failures).toEqual([]);
     },

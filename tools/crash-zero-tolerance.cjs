@@ -84,11 +84,11 @@ async function run(browser, scenario) {
   }, scenario.model);
   await page.goto(`${BASE}/?level=${levelId}&debug=colliders`, { waitUntil: 'load' });
   await sleep(4200);
-  // Leave the welcome screen and start the fixed-step loop.
-  await page.evaluate(async () => {
+  // Start the fixed-step loop directly. Clicking "Play" here would trigger a
+  // second loadLevel() that clears the queued crash restart; the loop alone is
+  // what gameplay needs.
+  await page.evaluate(() => {
     if (window.__parkMenu) window.__parkMenu.close();
-    const play = document.querySelector('[data-welcome-play], #welcome-play, .welcome-play');
-    if (play instanceof HTMLElement) play.click();
     window.__parkEngine?.start();
   });
   await sleep(900);
@@ -127,6 +127,8 @@ async function run(browser, scenario) {
     while (Date.now() - t1 < 8000 && window.__roadDebug.build === startBuild) {
       await new Promise((r) => setTimeout(r, 40));
     }
+    // Let the 'level:loaded' UI handler run (it hides/clears the banner).
+    await new Promise((r) => setTimeout(r, 400));
     const debug = window.__roadDebug;
     const s = debug.session.state;
     const bannerNode = document.getElementById('crash-warning');

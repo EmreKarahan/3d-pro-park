@@ -80,7 +80,8 @@ describe('ghost crash detector', () => {
 
     for (let i = 0; i < ROAD_LEVEL_COUNT; i += 1) {
       const level = roadLevelAt(i);
-      const path = planPath(level);
+      // 1-unit planning margin: the path must not be a hairline graze.
+      const path = planPath(level, 1);
       if (!path) {
         failures.push(`L${i + 1}: no planner path`);
         continue;
@@ -111,6 +112,8 @@ describe('ghost crash detector', () => {
     expect(failures, failures.slice(0, 10).join('\n')).toEqual([]);
     // No path may actually touch: this is the zero-tolerance contract.
     expect(min).toBeGreaterThan(0);
+    // The planner itself guarantees a 1-unit margin on every level.
+    expect(min).toBeGreaterThanOrEqual(1);
   });
 
   it('a deliberately driven wall crash keeps the visible bodies within 0.5', () => {
