@@ -13,19 +13,14 @@ nerede?" sorusunu tek yerden yanıtlamak.
 
 | Konu | Dosya | Fonksiyon / sembol |
 |---|---|---|
-| Çarpışma şekli (OBB) ve SAT derinliği | `src/content/roads/geometry2d.ts` | `getCorners`, `checkOBBCollision`, `getOBBMTV`, `getOBBOverlapDepth` |
-| Çarpışma sabitleri (eşikler) | `src/content/street/streetConstants.ts` | `CRASH_CLOSING_SPEED`, `HARD_PENETRATION_DEPTH`, `SCRAPE_CRASH_SECONDS`, `DEPENETRATION_CAP`, `STUCK_TIMEOUT_SECONDS`, `COLLISION_GRAZE_DEPTH`, `CAR_2D_TOUCH_IMPACT_SPEED` |
-| Fizik sabitleri (hız, direksiyon, fren) | `src/gameplay/RoadGameplay.ts` | `PHYS` (~95-103), `REQUIRED_PARK_TIME` (~93) |
-| Entegrasyon + çarpışma yanıtı (kayma) | `src/gameplay/RoadGameplay.ts` | `update()` — "integrate" bloğu (~280-383) |
-| Gerçek çarpma kararı (kapanma hızı) | `src/gameplay/RoadGameplay.ts` | `update()` → `closingSpeed()` (~343-356; tanım ~581-598) |
-| Derin penetrasyon kuralı | `src/gameplay/RoadGameplay.ts` | `update()` → `hardImpact` (~325-334) |
-| Sürekli sürtünme kuralı | `src/gameplay/RoadGameplay.ts` | `update()` → "continuous-scrape crash" (~423-452) |
-| Yumuşak dışarı itme + yaw vetosu | `src/gameplay/RoadGameplay.ts` | `update()` → "resting contact" (~385-421) |
-| Sıkışma güvenlik ağı + toast | `src/gameplay/RoadGameplay.ts` | `update()` → "stuck safety net" (~454-484), `onStuck` |
-| Temas listesi / MTV | `src/gameplay/RoadGameplay.ts` | `staticContacts()` (~515), `maxStaticDepth()`, `carCornersAt()` |
-| Kaza/temas sayacı | `src/gameplay/RoadGameplay.ts` | `handleCollision()` (~709), `registerGraze()` (~757) |
-| Park hedefi (kazanma) | `src/gameplay/RoadGameplay.ts` | `updateObjective()` (~764-799) |
-| Yıldız hesabı (road) | `src/gameplay/RoadGameplay.ts` | `starsFor()` (~801-806) |
+| **TEK çarpışma kuralı** | `src/gameplay/collisionRules.ts` | `CONTACT_EPSILON`, `isContactDepth()`, `collisionTag()`, `crashMessageKeyForTag()`, `substepCount()`, `vehicleFootprint()` |
+| Çarpışma şekli (OBB) ve SAT derinliği | `src/content/roads/geometry2d.ts` | `getCorners`, `checkOBBCollision`, `getOBBMTV`, `getOBBOverlapDepth`, `circleOBBPenetration` |
+| Görünür gövde = çarpışma kutusu | `src/content/street/streetConstants.ts` | `CAR_2D_LENGTH/WIDTH` (78×38), `CAR_2D_COLLISION_LENGTH/WIDTH` (aynı 78×38) |
+| Fizik sabitleri (hız, direksiyon, fren) | `src/gameplay/RoadGameplay.ts` | `PHYS`, `REQUIRED_PARK_TIME` |
+| Entegrasyon + alt-adımlar + temas testi | `src/gameplay/RoadGameplay.ts` | `update()` → "integrate" bloğu, `detectCollision()` |
+| Kaza işleyişi (tek sefer) | `src/gameplay/RoadGameplay.ts` | `handleCollision()` |
+| Park hedefi (kazanma) | `src/gameplay/RoadGameplay.ts` | `updateObjective()` |
+| Yıldız hesabı (road) | `src/gameplay/RoadGameplay.ts` | `starsFor()` |
 | Park hedefi (JSON haritalar) | `src/gameplay/ParkingObjective.ts` | `ParkingObjective.update()` |
 | Yıldız hesabı (JSON haritalar) | `src/gameplay/ScoringSystem.ts` | `ScoringSystem.finalize()` |
 | Kaza → olay → yeniden başlatma | `src/core/GameEngine.ts` | `onCollision` (~778-790), `pendingRestart`, `fixedUpdate()` (~1131-1140) |
@@ -53,68 +48,69 @@ Araç gövdesi tek bir sabit ayak izinden türetilir (`src/content/street/street
 
 | Sabit | Değer | Anlam |
 |---|---|---|
-| `CAR_2D_LENGTH` / `CAR_2D_WIDTH` | 78 × 38 | Görünen gövde (2D birim) |
-| `CAR_2D_COLLISION_LENGTH` / `..._WIDTH` | 74 × 34 | Çarpışma kutusu (her yandan 2 birim içeride) |
+| `CAR_2D_LENGTH` / `CAR_2D_WIDTH` | 78 × 38 | Görünen gövde (2D birim), model normalizasyonu |
+| `CAR_2D_COLLISION_LENGTH` / `..._WIDTH` | **78 × 38** | Çarpışma kutusu = görünen gövde (iç pay yok) |
 
-### 1.2 Çarpışma sabitleri
+`RoadCarFactory` her GLB'yi bu 78×38 ayak izine ölçekler; kutu ile mesh aynı
+sabitten türediği için fark **0 birimdir** (hedef ≤ 0.3). Yeni bir garaj modeli
+eklendiğinde `vehicleFootprint()` aynı değeri döndürür: çarpışma kodu değişmez.
 
-`src/content/street/streetConstants.ts`
+### 1.2 Çarpışma kuralı (sıfır tolerans)
 
-| Sabit | Değer | Anlam |
-|---|---|---|
-| `CRASH_CLOSING_SPEED` | **0.62** | Kaza eşiği: temas normali yönündeki **kapanma hızı** (birim/kare). İleri maks 1.55'ün %40'ı; geri maks 0.95'in %65'i. |
-| `HARD_PENETRATION_DEPTH` | **4** | Hızdan bağımsız derin çarpma: örtüşme bu derinliği **artırırsa** kaza. |
-| `SCRAPE_CRASH_SECONDS` | **1.2** | Aynı nesneyle kesintisiz **hareketli** temas bu süre sürerse kaza. |
-| `SCRAPE_MIN_MOVE` | 0.02 | Bu kareden az yer değiştirme "dinlenme" sayılır (sürtünme sayacı sıfırlanır). |
-| `DEPENETRATION_CAP` | 0.5 | Temasta kare başına en fazla bu kadar dışarı itilir. |
-| `STUCK_TIMEOUT_SECONDS` | 1.5 | Gaz basılı + temas + yer değiştirmeme → tek seferlik kaçış itişi + toast. |
-| `COLLISION_GRAZE_DEPTH` | 1.5 | Sığ temas eşiği (sürtme sayılır, kaza değil). |
-| `CAR_2D_TOUCH_IMPACT_SPEED` | 1.0 | **Eski** mutlak hız eşiği; artık yalnızca test/uyumluluk için tutuluyor. Çarpma kararı bunu kullanmaz. |
+`src/gameplay/collisionRules.ts` — kuralın **tek** kaynağı:
 
-> **Eşik nasıl seçildi?** `src/content/roads/roads.contactSpeed.test.ts` 50 bölümün
-> planlayıcı çözüm yollarındaki meşru temasları ölçer: kapanma oranı p50 = 0.003,
-> p90 = 0.064, p99 = 0.097, maks = 0.508; derinlik p99 = 0.30, maks = 0.31 birim.
-> İleri maks hızda bile p99 kapanma hızı 0.15'tir — 0.62 eşiğinin çok altında.
-> Geri maks (0.95) ve ileri maks (1.55) ise eşiğin belirgin üstünde.
+| Sabit / fonksiyon | Değer / anlam |
+|---|---|
+| `CONTACT_EPSILON` | **0.05** — yalnızca kayan nokta gürültüsü tabanı. Gerçek/görünür bir teması asla "değmedi" saymaz. |
+| `isContactDepth(depth)` | `depth > CONTACT_EPSILON` → temas. |
+| `GRACE_STEPS` | 30 — (yeniden) doğuştan sonraki ilk 30 karede temas yok sayılır. |
+| `MAX_SUBSTEP_DISTANCE` | 0.5 birim — alt-adım başına en fazla yer değiştirme. |
+| `MAX_SUBSTEP_ROTATION` | π/180 (~1°) — alt-adım başına en fazla dönüş. |
+| `MAX_SUBSTEPS` | 64 — güvenlik üst sınırı. |
+| `substepCount(distance, angleDelta)` | İki sınırdan büyüğü; kare hızından bağımsız 60 Hz sabit adım. |
+| `collisionTag(kind)` | `wall→barrier`, `cone→cone`, diğerleri `vehicle`. |
+| `crashMessageKeyForTag(tag)` | tek i18n anahtar eşlemesi (`crash.wall/cone/vehicle/generic`). |
 
-### 1.3 Entegrasyon ve çarpışma yanıtı
+**Kural:** OBB (veya daire) örtüşme derinliği `CONTACT_EPSILON`'dan büyükse —
+nesne türü, vites (D/R/N/P) ve hız ne olursa olsun — **kaza**. Hız, kapanma
+hızı, derinlik eşiği, sürtünme süresi veya temas soğuması yoktur.
 
-`src/gameplay/RoadGameplay.ts` → `update(dt, input)`, "integrate" bloğu (~280-383):
+### 1.3 Entegrasyon, alt-adımlar ve tünelleme
+
+`src/gameplay/RoadGameplay.ts` → `update(dt, input)`, "integrate" bloğu:
 
 1. Direksiyon açısı güncellenir (araç yerinde dönemez; kinematik bisiklet modeli).
-2. Adım alt-adımlara bölünür (`substeps` = 1..3) → tünelleme imkânsız.
-3. Her alt-adımda konum ilerletilir, `detectCollision()` çağrılır.
+2. Adım, `substepCount(speed, angularVelocity)` ile alt-adımlara bölünür:
+   alt-adım başına ≤ 0.5 birim ve ≤ ~1° → kamyon köşesi bile duvarı atlayamaz.
+3. Her alt-adımda konum/açı ilerletilir ve `detectCollision()` çağrılır.
 
-Çarpışma bulununca:
+`detectCollision()` **tüm** nesne türlerini aynı yoldan test eder:
 
-| Durum | Davranış | Kod |
-|---|---|---|
-| `mover` veya `cone` | **Her örtüşme kaza** (klasik kural) | `update()` ~318 |
-| Duvar/park, derinlik **büyüyerek** ≥ `COLLISION_GRAZE_DEPTH` | Kaza (derin darbe) | `deepImpact` ~321-322 |
-| Duvar/park, derinlik **büyüyerek** ≥ `HARD_PENETRATION_DEPTH` | Kaza (derin darbe, hızdan bağımsız) | `hardImpact` ~322 |
-| Duvar/park, **kapanma hızı** ≥ `CRASH_CLOSING_SPEED` | Kaza (`@impact`) | ~343-356 |
-| Diğer (sığ/yavaş temas) | **Kayma (slide)**: yalnızca içeri giden hız bileşeni iptal edilir, teğet serbest | ~357-372 |
+| Nesne | Test |
+|---|---|
+| Duvar / çit / bariyer | OBB SAT (`getOBBOverlapDepth`) |
+| Park halindeki araç | OBB SAT, kutu = veri `w×h` (78×38) |
+| Hareketli araç | OBB SAT, kutu = veri `w×h` (78×38) |
+| Duba | `circleOBBPenetration` (daire–OBB) |
 
-**Kapanma hızı** (`closingSpeed()`, tanım ~581-598): `-(hareket · MTV normali)`.
-Gerçek yer değiştirme vektörü kullanılır (hedeflenen hız değil), böylece duvara
-yaslanıp gaz basan araç "0 kapanma" üretir — yaslanma kaza değildir.
+Temas varsa `handleCollision(hit)` çağrılır ve döngü kırılır. Kayma,
+depenetrasyon, "temas pozunda durdur" veya sıkışma güvenlik ağı **yoktur**.
 
-Aynı kutuya kısa süre önce değmişse (`touchCooldownByDetail`, 6 kare) `@impact`
-bastırılır: dışarı itmenin yarattığı yeniden giriş sahte çarpma sayılmaz.
+### 1.4 Kaldırılan eski kurallar
 
-### 1.4 Yumuşak dışarı itme + yaw vetosu
+Aşağıdakiler bu sürümde **kaldırıldı** (kodsuz, sabitsiz):
 
-`update()`, "resting contact" (~385-421):
-
-- Her karede toplam MTV yönünde en fazla `DEPENETRATION_CAP` (0.5) dışarı itilir.
-- Dönme derinliği depenetrasyonun kapatabileceğinden fazla artırıyorsa yaw geri alınır
-  (dar yerde kuyruk döndürüp çıkabilmek için eşik 0.5).
-
-### 1.5 Sıkışma güvenlik ağı
-
-`update()`, "stuck safety net" (~454-484): gaz basılı + temas + 1.5 sn yer
-değiştirmeme → MTV boyunca 1.5 birimlik tek seferlik itiş + `onStuck('Sıkıştın,
-ters yöne git')` → `road:stuck` olayı → toast (`src/main.ts`).
+| Kaldırılan | Eskiden ne yapıyordu |
+|---|---|
+| `CRASH_CLOSING_SPEED` | Kapanma hızı eşiği (0.62); yavaş temas kaza değildi |
+| `HARD_PENETRATION_DEPTH` | 4 birim derin örtüşme eşiği |
+| `SCRAPE_CRASH_SECONDS` / `SCRAPE_MIN_MOVE` | 1.2 sn kesintisiz sürtünme kuralı |
+| `COLLISION_GRAZE_DEPTH` | 1.5 birim "sürtme" eşiği |
+| `DEPENETRATION_CAP` | Kare başına 0.5 birim dışarı itme |
+| `STUCK_TIMEOUT_SECONDS` / `road:stuck` | Sıkışma güvenlik ağı + toast |
+| `touchCooldownByDetail` | Temas sonrası 6 karelik çarpma bastırma |
+| `CAR_2D_TOUCH_IMPACT_SPEED` | Ölü mutlak hız eşiği |
+| Kayma (slide) / yaw vetosu | Duvara yaslanıp kayma |
 
 ---
 
@@ -124,50 +120,56 @@ ters yöne git')` → `road:stuck` olayı → toast (`src/main.ts`).
 
 | Tetikleyici | Nerede |
 |---|---|
-| Hareketli araca (mover) herhangi bir örtüşme | `RoadGameplay.update()` ~318 |
-| Dubaya (cone) herhangi bir örtüşme | aynı yer |
-| Duvar/park araca **derin** giriş (≥ graze eşiği kadar büyüme) | ~321-322 |
-| Duvar/park araca **çok derin** giriş (≥ 4 birim büyüme) | ~322 |
-| Duvar/park araca **hızlı** yaklaşma (kapanma ≥ 0.62) — **ileri ve geri** | ~343-356 |
-| Aynı nesneyle **1.2 sn kesintisiz sürtünme** | ~423-452 |
-| (JSON haritalar) kendi çarpışma sistemi | `GameEngine` ~1028 |
+| Duvar/çit/bariyer ile **herhangi bir görünür temas** | `RoadGameplay.detectCollision()` → `handleCollision()` |
+| Park halindeki araçla herhangi bir görünür temas | aynı yer |
+| Hareketli araçla herhangi bir görünür temas | aynı yer |
+| Duba ile herhangi bir görünür temas | aynı yer |
+| (JSON haritalar) kendi çarpışma sistemi | `GameEngine` |
 
-Ayrıca **zaman aşımı yoktur**: süre dolunca bölüm kaybedilmez (yalnızca yıldız düşer).
-Sınır dışına çıkma da ayrı bir kural değildir — dış çerçeve duvarları bunu kapsar.
+Vites, hız, açı ve araç modeli sonucu değiştirmez. Ayrıca **zaman aşımı yoktur**:
+süre dolunca bölüm kaybedilmez (yalnızca yıldız düşer). Sınır dışına çıkma da
+ayrı bir kural değildir — dış çerçeve duvarları bunu kapsar.
 
-> **Neden eskiden geri viteste kaza olmuyordu?** Eski kural mutlak hız ≥ 1.0
-> istiyordu; geri vitesin maksimumu 0.95'ti. Artık **kapanma hızı** kullanılır
-> (0.62 eşiği), bu yüzden geri viteste sert çarpma da kaza sayılır.
-
-### 2.2 Kaza akışı
+### 2.2 Kaza akışı (mesaj → yeniden başlatma)
 
 ```
-RoadGameplay.handleCollision(kind, detail, info)
-  → options.onCollision(kind, detail)                  // src/gameplay/RoadGameplay.ts
-  → GameEngine.onCollision()                            // src/core/GameEngine.ts ~768
-      → events.emit('vehicle:collision', { tag })       // main.ts: lastCollisionTag
+RoadGameplay.handleCollision(hit)
+  → options.onCollision(kind, detail)                    // src/gameplay/RoadGameplay.ts
+  → GameEngine onCollision                               // src/core/GameEngine.ts
+      → events.emit('vehicle:collision', { tag })         // tag = collisionTag(kind)
       → events.emit('level:failed', { reason: 'collision' })
-      → this.pendingRestart = levelId
-  → GameEngine.fixedUpdate()                            // ~1131-1140
-      bir sonraki karede: loop.stop(); loadLevel(restartId); loop.start()
-  → main.ts 'level:failed' handler                      // ~459-470
-      showCrashWarning(label)
+      → pendingRestart = levelId
+      → pendingRestartAt = simSeconds + CRASH_RESTART_DELAY_SECONDS
+  → main.ts 'level:failed' handler                        // src/main.ts
+      showCrashWarning(t(crashMessageKeyForTag(tag)))
+  → GameEngine.fixedUpdate() (her sabit adımda simSeconds artar)
+      simSeconds >= pendingRestartAt olunca:
+        loop.stop(); loadLevel(restartId); loop.start()
+  → 'level:loaded' handler: hideCrashWarning() (metin de temizlenir)
 ```
+
+- Kaza **tek sefer** işlenir (`failed` bayrağı + `pendingRestart` guard'ı);
+  bir kazada tek yeniden başlatma olur.
+- Yeniden başlatma: araç başlangıç konumu/açısı, hız/direksiyon/vites sıfır,
+  süre sıfır (`elapsedSeconds`), hareketli araçlar başlangıç konumu, çarpışma
+  durumu temiz.
+- Mesaj en fazla ~0.9 sn görünür (`CRASH_WARNING_MS = 900`); yeniden başlatma
+  gecikmesi `CRASH_RESTART_DELAY_SECONDS = 0.6` sn'dir. Yeni bölümde banner
+  gizlenir **ve** metni silinir; eski "ÇARPTIN" ekranda kalmaz.
+- Başlangıç koruması: `GRACE_STEPS = 30` kare. Spawn pozunda çakışma olmadığı
+  `colliderAudit.test.ts` ile 50 bölüm için doğrulanır.
 
 ### 2.3 Mesaj metinleri
 
-`src/main.ts` ~459-470 (Türkçe metinler burada):
+Metinler i18n sözlüklerinde (`src/i18n/locales/*.ts` → `crash.*`); eşleme
+tek yerde: `collisionRules.crashMessageKeyForTag()`.
 
-| `lastCollisionTag` | Metin |
-|---|---|
-| `barrier` (duvar/çerçeve/ince bariyer) | `Bariyere çarptın!` |
-| `cone` (duba) | `Trafik dubasına çarptın!` |
-| `vehicle` (park araç / mover) | `Araçla çarptın!` |
-| (etiket yoksa) | `ÇARPTIN!` |
-
-Banner `showCrashWarning()` (~73-84), `CRASH_WARNING_MS = 1200` ms görünür.
-Etiket eşlemesi `GameEngine.onCollision()` içinde: `wall → barrier`,
-`cone → cone`, diğerleri `vehicle`.
+| `lastCollisionTag` | Anahtar | Türkçe |
+|---|---|---|
+| `barrier` (duvar/çerçeve/ince bariyer) | `crash.wall` | `Bariyere çarptın!` |
+| `cone` (duba) | `crash.cone` | `Trafik dubasına çarptın!` |
+| `vehicle` (park araç / mover) | `crash.vehicle` | `Araçla çarptın!` |
+| (etiket yoksa) | `crash.generic` | `ÇARPTIN!` |
 
 ---
 
@@ -175,16 +177,16 @@ Etiket eşlemesi `GameEngine.onCollision()` içinde: `wall → barrier`,
 
 ### 3.1 Road bölümleri (1-50)
 
-`src/gameplay/RoadGameplay.ts` → `updateObjective(dt)` (~764-799):
+`src/gameplay/RoadGameplay.ts` → `updateObjective(dt)`:
 
 - Konum: `mesafe < target.tolD`
 - Açı: `açıFarkı < target.tolA` (0..π/2 aralığına indirgenir)
 - Hız: `|speed| < 0.12` (durma şartı — P vitesi şart değil, durmak yeterli)
-- **1.4 sn** bu durumda kalma (`REQUIRED_PARK_TIME`, ~93)
+- **1.4 sn** bu durumda kalma (`REQUIRED_PARK_TIME`)
 - İçeriden çıkınca sayaç 2× hızla azalır.
 
 Tamamlanınca `onComplete({ timeMs, collisions, stars })` çağrılır
-(`starsFor`, ~801-806):
+(`starsFor`):
 
 | Süre | Yıldız |
 |---|---|
@@ -193,8 +195,16 @@ Tamamlanınca `onComplete({ timeMs, collisions, stars })` çağrılır
 | üstü | 1 |
 
 `tolD` / `tolA` / `parTime` her bölümün `target` verisinde
-(`src/content/street/levelsData.ts`); bölüm 36 gibi özel durumlar
-`LEVELS[35]` override'ı ile genişletilmiştir.
+(`src/content/street/levelsData.ts`). Görünür gövde kutusu (78×38) sonrası
+ölçülen açıklığa göre daraltılan bölümler (eski → yeni `tolD`):
+L14 13→10, L18 12→11, L20 12→10, L23 11→9, L26 10→9, L29 10→8,
+L30 10→8, L39 9→8, L49 8→7, L50 8→7. Bölüm 36 kolaylaştırması
+(`tolD=14`, `tolA=0.13`) ve Bölüm 37 geri park korundu.
+
+Paralel park komşuları (`c` = iki araç arası boşluk) yeni kutuyla çözülebilir
+hale getirildi: L26 komşuları `parSlot(c=24)` yapıldı (eski 613/787), L28 c 26→40,
+L33 c 26→40, L37 c 20→26, L39 c 24→44 (+ hedef y 428→433),
+L40 c 22→32, L44 c 22→36, L45 c 24→30. Zorluk sırası (TIERS 1→50) korunur.
 
 ### 3.2 JSON harita bölümleri
 
@@ -258,37 +268,33 @@ ekleyin (`name`, `parTime`, `start`, `target`, `walls`, `parkedCars`, `cones`,
 
 | Araç | Ne yapar |
 |---|---|
-| `?debug=1` (veya `debugRoad=1`) | İlk temasta **dondurur** ve tanı kaydeder (`debugFreeze`), kutuları çizer. |
-| `?debug=colliders` | Gerçek oyun kuralları çalışır; yalnızca çarpışma kutuları görünür. |
+| `?debug=1` (veya `debugRoad=1`) | İlk temasta **dondurur** ve tanı kaydeder (`debugFreeze`); tüm kutular + çakışan iki kutu (oyuncu mavi, vurulan sarı) çizilir. |
+| `?debug=colliders` | Gerçek oyun kuralları çalışır; yalnızca çarpışma kutuları görünür (oyuncu kutusu her adımda aracı izler). |
 | `window.__roadDebug` | `build` (her yeniden başlatmada artar), `session` (canlı `RoadGameplay`), `level`, `freeze`, `camera`, `cameraMode`. |
-| `window.__parkEngine` | Motor (kamera çevirme, sahne, `isRunning`). |
-| `console.info('[road] …')` | Her temas (`touch … depth=…`), her kaza (`collision … @impact/@scrape`) ve sıkışma ağı loglanır. |
+| `window.__parkEngine` | Motor (kamera çevirme, sahne, `isRunning`, `start/stop`). |
+| `console.info('[road] …')` | Her kaza `collision <kind> <detail> car=(…, depth=…)` olarak loglanır. |
 | `?sai=r62,t0,b21,l62` | Sahte güvenli alan (çentik) ölçüsü — HUD testleri için. |
 
-Doğrulama betikleri (`tools/`): `collapse` testleri için `lamp-symmetry.cjs`,
-`crash-reverse.cjs`, `verify-road.cjs`; tarayıcı testleri `npm run dev` ile çalışır.
+Doğrulama betikleri (`tools/`): `crash-zero-tolerance.cjs` (duvar/park/mover/
+duba, yavaş temas → mesaj → yeniden başlatma, ekran görüntüleri),
+`crash-reverse.cjs`, `verify-road.cjs`; tarayıcı testleri `npm run dev` ile.
 
 ---
 
-## 7. Dağınık / tekrarlanan kurallar (bilgi — refaktör yapılmadı)
+## 7. Dağınık / tekrarlanan kurallar (çarpışma tarafı tek yola bağlandı)
 
-Aşağıdakiler aynı kavramın birden fazla yerde tekrarlandığı yerlerdir:
-
-1. **İki ayrı "park hedefi" uygulaması.** Road bölümleri (1-50) `RoadGameplay.updateObjective()`
-   içinde; JSON haritaları `ParkingObjective` sınıfında. İkisi de "konum + açı + bekleme"
-   kuralını ayrı ayrı uygular (farklı sabit adları: `tolD/tolA/REQUIRED_PARK_TIME` vs
-   `posTolerance/angleToleranceDeg/requiredSecondsInside`).
-2. **İki ayrı yıldız hesabı.** `RoadGameplay.starsFor()` (parTime tabanlı) ve
-   `ScoringSystem.finalize()` (JSON haritalar). Road yıldızı çarpışma sayısını
-   kullanmaz; JSON haritalar kullanabilir.
-3. **İki ayrı çarpışma yolu.** Road: `RoadGameplay.update()` (SAT/MTV, kayma).
-   JSON haritalar: `CollisionSystem` + `GameEngine` (~1028). Road tarafındaki
-   eşikler (`CRASH_CLOSING_SPEED` vb.) JSON tarafında geçerli değildir.
-4. **`CAR_2D_TOUCH_IMPACT_SPEED` artık ölü kural.** Sabit duruyor ve testlerde
-   referans veriliyor, ancak çarpma kararı `CRASH_CLOSING_SPEED` kullanır.
-5. **Kaza etiketi eşlemesi iki yerde.** `GameEngine.onCollision()` etiketi üretir
-   (`wall→barrier`), `main.ts` etiketi metne çevirir. Yeni bir nesne türü eklenirse
-   iki yer de güncellenmelidir.
-6. **Bölüm tolerans override'ı.** `levelsData.ts` içinde bölüm 36 gibi özel
-   bölümler `LEVELS[35]` üzerinden genişletilir; genel kural tabloda değil,
-   tek tek bölüm verisinde yaşar.
+1. **Çarpışma kuralı artık tek yerde.** `src/gameplay/collisionRules.ts` sabitleri
+   (epsilon, alt-adım, doğuş koruması, etiket/mesaj eşlemesi) ve
+   `RoadGameplay.detectCollision()` tek yol. Eski ikinci yol (kapanma hızı /
+   derinlik / sürtünme / kayma) **kaldırıldı**; ölü sabitler silindi.
+2. **Road planlayıcısı tek kopya.** `src/content/roads/planner.ts` hem
+   `roads.plan.test.ts` hem `ghostCollision.test.ts` tarafından kullanılır;
+   eskiden test dosyalarında kopyalanan SAT/planlayıcı kodu kaldırıldı.
+3. **Kaza etiketi/mesaj eşlemesi tek yerde.** `collisionTag()` ve
+   `crashMessageKeyForTag()`; `GameEngine` yalnızca `collisionTag()` çağırır,
+   `main.ts` yalnızca `crashMessageKeyForTag()`.
+4. **Hâlâ ayrı (çarpışma dışı, kapsam dışı):** Road `updateObjective()` vs JSON
+   `ParkingObjective` park hedefi; `RoadGameplay.starsFor()` vs
+   `ScoringSystem.finalize()` yıldız hesabı. Bunlar bu görevin kapsamı değildir.
+5. **JSON haritalar** hâlâ `CollisionSystem` + `GameEngine` yolunu kullanır;
+   yeni `CONTACT_EPSILON` kuralı Road bölümleri (1-50) içindir.
