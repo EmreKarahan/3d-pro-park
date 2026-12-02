@@ -75,11 +75,60 @@ export interface VehicleFootprint {
 
 /**
  * Collision footprint for a vehicle definition. `RoadCarFactory` normalises
- * EVERY model to the shared visible footprint, so the body box is exactly
- * `CAR_2D_LENGTH x CAR_2D_WIDTH` for all current and future garage entries.
- * A new model therefore needs no collision-code change: its visible body and
- * its box come from the same normalisation.
+ * EVERY model to the shared visible footprint, so the full mesh bounding box
+ * is exactly `CAR_2D_LENGTH x CAR_2D_WIDTH` for all current and future garage
+ * entries. A new model therefore needs no collision-code change: its visible
+ * body and its box come from the same normalisation.
  */
 export function vehicleFootprint(_definition?: unknown): VehicleFootprint {
   return { length: CAR_2D_LENGTH, width: CAR_2D_WIDTH };
+}
+
+/**
+ * The COLLIDER shape of one car model: a rectangle (length x width on the
+ * car's own axes) whose corners are cut at 45 degrees (`chamfer`).
+ *
+ * Why not the full 78x38 mesh bounding box: that box is the convex hull of the
+ * WHOLE model, including the side mirrors (which reach the full 38 width at
+ * one spot) and the empty space above the rounded body corners. Two cars could
+ * "crash" while their visible bodies still had a gap — measured 2.9-4.2 units
+ * at the corners (`tools` measurement / `vehicleBodyShape.test.ts`).
+ *
+ * These profiles are measured from the GLBs (body meshes only, wheels and
+ * mirror tips excluded) so that the collider always sits INSIDE the visible
+ * body silhouette: a crash therefore always has visible bodies touching.
+ */
+export interface VehicleBodyShape {
+  /** Half of the body length on the forward axis (2D units). */
+  halfLength: number;
+  /** Half of the body width between the flat flanks (2D units). */
+  halfWidth: number;
+  /** 45-degree corner cut, in 2D units (rounded body corners). */
+  chamfer: number;
+}
+
+/** Measured visible-body shapes per road car model (see the class doc). */
+export const VEHICLE_BODY_SHAPES: Readonly<Record<string, VehicleBodyShape>> = {
+  compact: { halfLength: 38.5, halfWidth: 15.5, chamfer: 1 },
+  pickup: { halfLength: 38.5, halfWidth: 15.5, chamfer: 1 },
+  sport: { halfLength: 38, halfWidth: 15.5, chamfer: 6.5 },
+  suv2: { halfLength: 35, halfWidth: 15.5, chamfer: 2.5 },
+  suv4: { halfLength: 38.5, halfWidth: 15.5, chamfer: 3 },
+  truck: { halfLength: 38.5, halfWidth: 14.5, chamfer: 2.5 },
+};
+
+/**
+ * Fallback for cars without a known model (synthetic test levels, future
+ * garage entries before their profile is measured). Conservative: fits inside
+ * every measured body silhouette.
+ */
+export const DEFAULT_VEHICLE_BODY_SHAPE: VehicleBodyShape = {
+  halfLength: 35,
+  halfWidth: 15,
+  chamfer: 3,
+};
+
+/** Visible-body collider shape of a car model (fallback when unknown). */
+export function vehicleBodyShape(model?: string): VehicleBodyShape {
+  return VEHICLE_BODY_SHAPES[model ?? ''] ?? DEFAULT_VEHICLE_BODY_SHAPE;
 }

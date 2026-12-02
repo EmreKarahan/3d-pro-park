@@ -28,6 +28,41 @@ export function getCorners(cx: number, cy: number, w: number, h: number, angle: 
   ];
 }
 
+/**
+ * Corners of a rectangle whose corners are cut at 45° (an octagon), centred at
+ * `(cx, cy)` and rotated by `angle`. This is the visible-body shape of the
+ * cars: flat flanks/ends with rounded corners, so two bodies can never
+ * "collide" in the empty space above a rounded corner (ghost contact).
+ */
+export function getChamferedCorners(
+  cx: number,
+  cy: number,
+  w: number,
+  h: number,
+  angle: number,
+  chamfer: number,
+): Vec2[] {
+  const hw = w / 2;
+  const hh = h / 2;
+  const c = Math.max(0, Math.min(chamfer, hw, hh));
+  const local: Array<[number, number]> = [
+    [-(hw - c), hh],
+    [hw - c, hh],
+    [hw, hh - c],
+    [hw, -(hh - c)],
+    [hw - c, -hh],
+    [-(hw - c), -hh],
+    [-hw, -(hh - c)],
+    [-hw, hh - c],
+  ];
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  return local.map(([x, y]) => ({
+    x: cx + x * cos - y * sin,
+    y: cy + x * sin + y * cos,
+  }));
+}
+
 /** Separating Axis Theorem for two convex quads. */
 export function checkOBBCollision(cornersA: Vec2[], cornersB: Vec2[]): boolean {
   const polygons = [cornersA, cornersB];
