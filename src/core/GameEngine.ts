@@ -54,6 +54,7 @@ import { RoadGameplay, type CollisionDebug } from '../gameplay/RoadGameplay';
 import {
   CRASH_RESTART_DELAY_SECONDS,
   collisionTag,
+  vehicleFootprint,
 } from '../gameplay/collisionRules';
 import { roadLevelFromId, to3DX, to3DZ } from '../content/roads/levels';
 import { vehicleRegistry } from '../garage/VehicleRegistry';
@@ -517,8 +518,8 @@ export class GameEngine {
         };
         // Walls are TOP-LEFT rects -> centre.
         for (const w of level.walls) addBox(w.w, w.h, w.x + w.w / 2, w.y + w.h / 2);
-        for (const p of level.parkedCars) addBox(p.w - 2, p.h - 2, p.x, p.y, p.angle);
-        for (const m of level.movers) addBox(m.w - 2, m.h - 2, m.x, m.y, m.angle);
+        for (const p of level.parkedCars) addBox(p.w, p.h, p.x, p.y, p.angle);
+        for (const m of level.movers) addBox(m.w, m.h, m.x, m.y, m.angle);
         for (const c of level.cones) {
           const radius = (c.r ?? 10) * 0.1;
           const geo = new THREE.CylinderGeometry(radius, radius, 0.7, 12);
@@ -666,22 +667,38 @@ export class GameEngine {
       ? new THREE.MeshBasicMaterial({ color: 0xff2222, transparent: true, opacity: 0.35, depthWrite: false })
       : null;
     const debugGeometries: THREE.BufferGeometry[] = [];
-    const addDebugBox = (w2d: number, h2d: number, x2d: number, y2d: number, angle = 0, height = 0.6): void => {
-      if (!debugMaterial) return;
+    const addDebugBox = (
+      w2d: number,
+      h2d: number,
+      x2d: number,
+      y2d: number,
+      angle = 0,
+      height = 0.6,
+    ): THREE.Mesh | null => {
+      if (!debugMaterial) return null;
       const geo = new THREE.BoxGeometry(w2d * 0.1, height, h2d * 0.1);
       debugGeometries.push(geo);
       const mesh = new THREE.Mesh(geo, debugMaterial);
       mesh.position.set(to3DX(x2d), 0.3, to3DZ(y2d));
       mesh.rotation.y = -angle;
       root.add(mesh);
+      return mesh;
     };
+    let playerDebugMesh: THREE.Mesh | null = null;
     if (debug) {
       // Walls: top-left rects -> center for the box.
       for (const w of level.walls) addDebugBox(w.w, w.h, w.x + w.w / 2, w.y + w.h / 2);
-      // Parked cars: collider = visible footprint minus 1 unit per side (76x36).
-      for (const p of level.parkedCars) addDebugBox(p.w - 2, p.h - 2, p.x, p.y, p.angle);
-      // Movers: same footprint as parked cars.
-      for (const m of level.movers) addDebugBox(m.w - 2, m.h - 2, m.x, m.y, m.angle);
+      // Parked/moving cars: collider = the visible 78x38 body, exactly.
+      for (const p of level.parkedCars) addDebugBox(p.w, p.h, p.x, p.y, p.angle);
+      for (const m of level.movers) addDebugBox(m.w, m.h, m.x, m.y, m.angle);
+      // Player: the same visible-body box, follows the car every fixed step.
+      playerDebugMesh = addDebugBox(
+        vehicleFootprint().length,
+        vehicleFootprint().width,
+        level.start.x,
+        level.start.y,
+        level.start.angle,
+      );
       // Cones: collision circles.
       for (const c of level.cones) {
         if (!debugMaterial) break;
@@ -832,7 +849,14 @@ export class GameEngine {
         };
       },
       gameplay: {
-        update: (dt, input) => session.update(dt, input),
+        update: (dt, input) => {
+          session.update(dt, input);
+          if (playerDebugMesh) {
+            const car = session.state;
+            playerDebugMesh.position.set(to3DX(car.x), 0.3, to3DZ(car.y));
+            playerDebugMesh.rotation.y = -car.angle;
+          }
+        },
         dispose: () => ['road:gameplay'],
       },
       dispose: () => {

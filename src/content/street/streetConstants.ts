@@ -38,10 +38,14 @@ export function to3DAngle(angle2d: number): number {
  *  exactly this footprint in `RoadCarFactory` (single source of truth). */
 export const CAR_2D_LENGTH = 78;
 export const CAR_2D_WIDTH = 38;
-/** Collision body: visible footprint MINUS 2 units of margin on every side,
- *  so the player box always stays strictly inside the painted body. */
-export const CAR_2D_COLLISION_LENGTH = CAR_2D_LENGTH - 4; // 74
-export const CAR_2D_COLLISION_WIDTH = CAR_2D_WIDTH - 4; // 34
+/**
+ * Collision body = the visible body footprint, exactly. Every GLB is
+ * normalised to `CAR_2D_LENGTH x CAR_2D_WIDTH`, so the box and the mesh share
+ * one source of truth; there is no inner margin any more (the old 74x34 box
+ * let the visible body overlap before the crash).
+ */
+export const CAR_2D_COLLISION_LENGTH = CAR_2D_LENGTH; // 78
+export const CAR_2D_COLLISION_WIDTH = CAR_2D_WIDTH; // 38
 /** Cone radius used when the level data omits `r`. */
 export const CONE_2D_RADIUS = 10;
 

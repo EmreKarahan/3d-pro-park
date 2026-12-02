@@ -1,11 +1,5 @@
 ﻿import * as THREE from 'three';
-import {
-  CAR_COLLIDER_LENGTH,
-  CAR_COLLIDER_WIDTH,
-  to3DX,
-  to3DZ,
-  type RoadLevel,
-} from '../content/roads/levels';
+import { to3DX, to3DZ, type RoadLevel } from '../content/roads/levels';
 import {
   circleOBBPenetration,
   getCorners,
@@ -14,9 +8,10 @@ import {
 import type { StreetMover } from '../content/street/streetLevel';
 import type { GameInputState } from '../input/types';
 import {
-  CONTACT_EPSILON,
   GRACE_STEPS,
   isContactDepth,
+  substepCount,
+  vehicleFootprint,
   type CollisionKind,
 } from './collisionRules';
 
@@ -92,6 +87,9 @@ interface CollisionHit {
 }
 
 const REQUIRED_PARK_TIME = 1.4;
+
+/** Visible body footprint = collision box (single source of truth). */
+const FOOTPRINT = vehicleFootprint();
 
 const PHYS = {
   maxSpeed: 1.55,
@@ -232,14 +230,17 @@ export class RoadGameplay {
     if (Math.abs(car.speed) > 0.001) {
       angularVelocity = (car.speed / PHYS.wheelBase) * Math.tan(car.steerAngle);
     }
-    const substeps = Math.max(1, Math.min(3, Math.ceil(Math.abs(car.speed) / 0.55)));
+    // Sub-step on BOTH distance (<=0.5 units) and rotation (<=1 degree), so a
+    // long truck corner can never tunnel through a wall at any frame rate.
+    const substeps = substepCount(car.speed, angularVelocity);
+    const stepDistance = car.speed / substeps;
 
     for (let i = 0; i < substeps; i += 1) {
       if (angularVelocity !== 0) {
         car.angle = wrapAngle(startAngle + (angularVelocity * (i + 1)) / substeps);
       }
-      car.x += Math.cos(car.angle) * (car.speed / substeps);
-      car.y += Math.sin(car.angle) * (car.speed / substeps);
+      car.x += Math.cos(car.angle) * stepDistance;
+      car.y += Math.sin(car.angle) * stepDistance;
       if (inGrace) continue;
       const hit = this.detectCollision();
       if (!hit) continue;
@@ -280,7 +281,7 @@ export class RoadGameplay {
 
   /** Corners of the player collider at an arbitrary pose. */
   private carCornersAt(x: number, y: number, angle = this.state.angle): ReturnType<typeof getCorners> {
-    return getCorners(x, y, CAR_COLLIDER_LENGTH, CAR_COLLIDER_WIDTH, angle);
+    return getCorners(x, y, FOOTPRINT.length, FOOTPRINT.width, angle);
   }
 
   /**
@@ -348,8 +349,8 @@ export class RoadGameplay {
         { x: c.x, y: c.y, r: radius },
         car.x,
         car.y,
-        CAR_COLLIDER_LENGTH,
-        CAR_COLLIDER_WIDTH,
+        FOOTPRINT.length,
+        FOOTPRINT.width,
         car.angle,
       );
       if (!isContactDepth(depth)) continue;
@@ -385,8 +386,8 @@ export class RoadGameplay {
           x: +car.x.toFixed(1),
           y: +car.y.toFixed(1),
           angle: +car.angle.toFixed(3),
-          w: CAR_COLLIDER_LENGTH,
-          h: CAR_COLLIDER_WIDTH,
+          w: FOOTPRINT.length,
+          h: FOOTPRINT.width,
         },
         box: hit.box,
         elapsed: Math.round(this.elapsedSeconds * 100) / 100,
@@ -404,7 +405,7 @@ export class RoadGameplay {
     // Full diagnostic: what was hit + exactly where the car is (2D units).
     console.warn(
       `[road] collision ${hit.kind} ${hit.detail} car=(x=${this.state.x.toFixed(1)}, y=${this.state.y.toFixed(1)}, ` +
-        `angle=${this.state.angle.toFixed(2)}, collider=${CAR_COLLIDER_LENGTH}x${CAR_COLLIDER_WIDTH}, ` +
+        `angle=${this.state.angle.toFixed(2)}, collider=${FOOTPRINT.length}x${FOOTPRINT.width}, ` +
         `depth=${hit.penetration.toFixed(2)})`,
     );
     this.failed = true;
@@ -469,6 +470,3 @@ function wrapAngle(angle: number): number {
   if (angle < -Math.PI) return angle + Math.PI * 2;
   return angle;
 }
-
-/** Re-exported so callers never import a stray copy of the epsilon. */
-export { CONTACT_EPSILON };
