@@ -1,4 +1,4 @@
-﻿import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { LEVELS } from '../street/levelsData';
 import { getCorners, checkOBBCollision, checkCircleOBBCollision } from './geometry2d';
 import {
@@ -25,12 +25,12 @@ function hit(level: RoadLevel, cx: number, cy: number, angle: number): string | 
     }
   }
   for (const p of level.parkedCars) {
-    if (checkOBBCollision(corners, getCorners(p.x, p.y, p.w - 2, p.h - 2, p.angle))) {
+    if (checkOBBCollision(corners, getCorners(p.x, p.y, p.w, p.h, p.angle))) {
       return 'parked';
     }
   }
   for (const m of level.movers) {
-    if (checkOBBCollision(corners, getCorners(m.x, m.y, m.w - 2, m.h - 2, m.angle))) {
+    if (checkOBBCollision(corners, getCorners(m.x, m.y, m.w, m.h, m.angle))) {
       return 'mover';
     }
   }
@@ -119,8 +119,8 @@ describe('road levels (reference val.js)', () => {
           const moverCorners = getCorners(
             mover.x,
             mover.y,
-            mover.w - 2,
-            mover.h - 2,
+            mover.w,
+            mover.h,
             Math.atan2(mover.vy, mover.vx),
           );
           if (checkOBBCollision(corners, moverCorners)) {

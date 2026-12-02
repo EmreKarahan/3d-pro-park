@@ -71,11 +71,11 @@ describe('vehicle registry', () => {
     }
   });
 
-  it('keeps one shared collision body (74x34) for every car', () => {
-    expect(CAR_COLLIDER_LENGTH).toBe(74);
-    expect(CAR_COLLIDER_WIDTH).toBe(34);
-    // The body is a game constant, not per-vehicle data, so a long truck can
-    // never make a level unsolvable.
+  it('keeps one shared collision body (visible 78x38) for every car', () => {
+    expect(CAR_COLLIDER_LENGTH).toBe(78);
+    expect(CAR_COLLIDER_WIDTH).toBe(38);
+    // The body is the visible footprint constant, not per-vehicle data, so a
+    // new model gets the exact same box without any collision-code change.
     const source = readFileSync(join(process.cwd(), 'src/content/roads/levels.ts'), 'utf8');
     expect(source).toContain('CAR_2D_COLLISION_LENGTH as CAR_COLLIDER_LENGTH');
     expect(source).toContain('CAR_2D_COLLISION_WIDTH as CAR_COLLIDER_WIDTH');

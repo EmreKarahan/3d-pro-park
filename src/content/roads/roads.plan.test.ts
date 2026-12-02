@@ -31,7 +31,7 @@ function solvable(level: RoadLevel): boolean {
   const wallCorners = level.walls.map((w) =>
     getCorners(w.x + w.w / 2, w.y + w.h / 2, w.w, w.h, 0),
   );
-  const parkedCorners = level.parkedCars.map((p) => getCorners(p.x, p.y, p.w - 2, p.h - 2, p.angle));
+  const parkedCorners = level.parkedCars.map((p) => getCorners(p.x, p.y, p.w, p.h, p.angle));
 
   const free = (x: number, y: number, a: number): boolean => {
     const corners = hull(x, y, a);
@@ -95,7 +95,9 @@ function solvable(level: RoadLevel): boolean {
         na += ((dir * STEP) / WB) * Math.tan(steer);
         nx += Math.cos(na) * dir * STEP;
         ny += Math.sin(na) * dir * STEP;
-        if (step % 3 === 2 && !free(nx, ny, na)) {
+        // Check EVERY sub-step: with zero tolerance a path that grazes on an
+        // intermediate node would crash in game, so it must be rejected here.
+        if (!free(nx, ny, na)) {
           ok = false;
           break;
         }

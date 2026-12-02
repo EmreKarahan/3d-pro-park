@@ -17,7 +17,7 @@ import type { RoadLevel } from './levels';
  * 3. A reported contact really overlaps: SAT at the reported car pose against
  *    the reported collider returns true (so the log can never name a far-away
  *    "ghost" box).
- * 4. The car body is always 74x34 and traffic boxes always 76x36, whatever
+ * 4. The car body is always 78x38 and traffic boxes always 78x38, whatever
  *    model is selected.
  */
 
@@ -35,7 +35,7 @@ function collides(level: RoadLevel, x: number, y: number, angle: number): string
   }
   for (let i = 0; i < level.parkedCars.length; i += 1) {
     const p = level.parkedCars[i]!;
-    if (checkOBBCollision(corners, getCorners(p.x, p.y, p.w - 2, p.h - 2, p.angle))) {
+    if (checkOBBCollision(corners, getCorners(p.x, p.y, p.w, p.h, p.angle))) {
       return `parked#${i}`;
     }
   }
@@ -123,7 +123,7 @@ describe('no phantom colliders', () => {
           overlap = checkOBBCollision(corners, getCorners(w.x + w.w / 2, w.y + w.h / 2, w.w, w.h, 0));
         } else if (kind === 'parked') {
           const p = level.parkedCars[id]!;
-          overlap = checkOBBCollision(corners, getCorners(p.x, p.y, p.w - 2, p.h - 2, p.angle));
+          overlap = checkOBBCollision(corners, getCorners(p.x, p.y, p.w, p.h, p.angle));
         } else {
           const c = level.cones[id]!;
           overlap = checkCircleOBBCollision(
@@ -141,13 +141,13 @@ describe('no phantom colliders', () => {
     expect(problems).toEqual([]);
   });
 
-  it('collision bodies are fixed 74x34 / 76x36, independent of the car model', () => {
-    expect(CAR_COLLIDER_LENGTH).toBe(74);
-    expect(CAR_COLLIDER_WIDTH).toBe(34);
+  it('collision bodies equal the visible 78x38 body, independent of the car model', () => {
+    expect(CAR_COLLIDER_LENGTH).toBe(78);
+    expect(CAR_COLLIDER_WIDTH).toBe(38);
     for (let index = 0; index < raw.length; index += 1) {
       const level = roadLevelAt(index);
-      // Traffic geometry comes from the 2D data (78x38 body, 2 units of
-      // forgiveness per side), never from the selected GLB's bounds.
+      // Traffic geometry comes from the 2D data (78x38 visible body, no inner
+      // margin), never from the selected GLB's bounds.
       for (const car of [...level.parkedCars, ...level.movers]) {
         expect(car.w).toBe(78);
         expect(car.h).toBe(38);

@@ -329,7 +329,9 @@ const LEVELS = [
         start: { x: 170, y: 190, angle: 0 },
         target: { x: 700, y: 455, angle: 0 },
         walls: [...frame(80, 110, 1120, 540), { x: 300, y: 250, w: 795, h: 25 }],
-        parkedCars: [pcar(613, 455, 0, '#ef4444'), pcar(787, 455, 0, '#f59e0b'), pcar(430, 455, 0, '#10b981')],
+        // Paralel komşular c=24 ile yerleştirildi (78x38 görünür gövde kutusu
+        // ile sıfır toleransta planlayıcı çözümü var; eskiden 613/787 idi).
+        parkedCars: [...parSlot(700, 455, 0, 24, '#ef4444', '#f59e0b'), pcar(430, 455, 0, '#10b981')],
         cones: [],
         movers: [mover(900, 315, -1.0, 0, 200, 1050, 315, 315, '#06b6d4')]
     },
@@ -347,7 +349,8 @@ const LEVELS = [
         start: { x: 170, y: 325, angle: 0 },
         target: { x: 900, y: 366, angle: 0 },
         walls: [...frame(80, 95, 1120, 555), ...crossBlocks()],
-        parkedCars: [pcar(330, 275, 0, '#ec4899'), pcar(809, 366, 0, '#ef4444'), pcar(991, 366, 0, '#f59e0b')],
+        // Paralel komşular c=40: 78x38 gövdeyle 2 birim açıklıkla çözüm.
+        parkedCars: [pcar(330, 275, 0, '#ec4899'), ...parSlot(900, 366, 0, 40, '#ef4444', '#f59e0b')],
         cones: [],
         movers: [
             mover(565, 170, 0, 1.05, 565, 565, 165, 365, '#eab308'),
@@ -410,7 +413,8 @@ const LEVELS = [
         start: { x: 1030, y: 352, angle: PI },
         target: { x: 300, y: 366, angle: 0 },
         walls: [...frame(80, 95, 1120, 555), ...crossBlocks()],
-        parkedCars: [...parSlot(300, 366, 0, 26, '#ef4444', '#3b82f6'), pcar(860, 375, 0, '#f59e0b')],
+        // c=30: 78x38 görünür gövde kutusuyla kavşaktan paralel park çözümü.
+        parkedCars: [...parSlot(300, 366, 0, 40, '#ef4444', '#3b82f6'), pcar(860, 375, 0, '#f59e0b')],
         cones: [],
         movers: [
             mover(565, 170, 0, 1.1, 565, 565, 165, 365, '#eab308'),
@@ -467,7 +471,8 @@ const LEVELS = [
         target: { x: 640, y: 470, angle: 0 },
         walls: frame(80, 110, 1120, 540),
         parkedCars: [
-            ...parSlot(640, 470, 0, 20, '#ef4444', '#3b82f6'),
+            // c=26: görünür gövde kutusu (78x38) ile geri paralel park çözülür.
+            ...parSlot(640, 470, 0, 26, '#ef4444', '#3b82f6'),
             pcar(376, 470, 0, '#f59e0b'), pcar(464, 470, 0, '#10b981'), pcar(288, 470, 0, '#ec4899'),
             pcar(816, 470, 0, '#a855f7'), pcar(904, 470, 0, '#eab308'), pcar(992, 470, 0, '#06b6d4'),
             ...[300, 388, 476, 564, 652, 740, 828, 916].map((x, i) => pcar(x, 190, PI, COLS[(i + 3) % COLS.length]))
@@ -487,9 +492,10 @@ const LEVELS = [
     { // 39  Çevre Yolu: merkez blok etrafında dönen yol
         nameKey: "level.39.name", parTime: 42,
         start: { x: 170, y: 325, angle: 0 },
-        target: { x: 600, y: 428, angle: 0 },
+        // y=433 + c=28: 78x38 gövde kutusuyla park manevrasına yeterli pay.
+        target: { x: 600, y: 433, angle: 0 },
         walls: [...frame(80, 95, 1120, 555), { x: 330, y: 250, w: 540, h: 150 }],
-        parkedCars: [...parSlot(600, 428, 0, 24, '#ef4444', '#3b82f6'), pcar(420, 428, 0, '#f59e0b'), pcar(780, 428, 0, '#10b981'), pcar(500, 150, PI, '#a855f7')],
+        parkedCars: [...parSlot(600, 433, 0, 44, '#ef4444', '#3b82f6'), pcar(420, 433, 0, '#f59e0b'), pcar(780, 433, 0, '#10b981'), pcar(500, 150, PI, '#a855f7')],
         cones: [],
         movers: [
             mover(300, 180, 1.0, 0, 150, 1000, 180, 180, '#eab308'),
@@ -501,7 +507,7 @@ const LEVELS = [
         start: { x: 170, y: 450, angle: 0 },
         target: { x: 900, y: 200, angle: 0 },
         walls: frame(80, 95, 1120, 555),
-        parkedCars: [...parSlot(900, 200, 0, 22, '#ef4444', '#3b82f6')],
+        parkedCars: [...parSlot(900, 200, 0, 32, '#ef4444', '#3b82f6')],
         cones: [cone(1000, 320), cone(760, 330)],
         movers: [
             mover(340, 175, 0, 1.2, 340, 340, 170, 480, '#eab308'),
@@ -553,7 +559,8 @@ const LEVELS = [
         start: { x: 170, y: 325, angle: 0 },
         target: { x: 900, y: 366, angle: 0 },
         walls: [...frame(80, 95, 1120, 555), ...crossBlocks(), { x: 575, y: 300, w: 50, h: 50 }],
-        parkedCars: [...parSlot(900, 366, 0, 22, '#ef4444', '#f59e0b'), pcar(330, 275, 0, '#ec4899')],
+        // c=36: kavşak koridorundan görünür gövdeyle paralel park çözümü.
+        parkedCars: [...parSlot(900, 366, 0, 36, '#ef4444', '#f59e0b'), pcar(330, 275, 0, '#ec4899')],
         cones: [],
         movers: [
             mover(548, 170, 0, 1.05, 548, 548, 165, 365, '#eab308'),
@@ -567,7 +574,8 @@ const LEVELS = [
         target: { x: 700, y: 455, angle: 0 },
         walls: [...frame(80, 110, 1120, 540), { x: 300, y: 250, w: 795, h: 25 }],
         parkedCars: [
-            ...parSlot(700, 455, 0, 24, '#ef4444', '#f59e0b'),
+            // c=30: 78x38 gövde kutusuyla çift paralel park çözümü.
+            ...parSlot(700, 455, 0, 30, '#ef4444', '#f59e0b'),
             pcar(520, 455, 0, '#10b981'), pcar(430, 455, 0, '#3b82f6'), pcar(340, 455, 0, '#a855f7'),
             pcar(880, 455, 0, '#ec4899'), pcar(970, 455, 0, '#eab308')
         ],
@@ -666,6 +674,20 @@ LEVELS.forEach((lv, i) => {
 // boyu kaçırsa bile park saysın. Yalnızca bu bölümü etkiler.
 LEVELS[35].target.tolD = 14;
 LEVELS[35].target.tolA = 0.13;
+
+// Görünür gövde kutusu (78x38, eski 74x34) tolerans doğrulamasını daralttı:
+// bu bölümlerde hedefin çevresindeki boş pay, tier varsayılanından küçük.
+// tolD, ölçülen açıklığa indirildi (eski → yeni tablosu docs'ta).
+LEVELS[13].target.tolD = 10; // L14: latSlack 10 (eski 13)
+LEVELS[17].target.tolD = 11; // L18: latSlack 11 (eski 12)
+LEVELS[19].target.tolD = 10; // L20: latSlack 10 (eski 12)
+LEVELS[22].target.tolD = 9; // L23: latSlack 9 (eski 11)
+LEVELS[25].target.tolD = 9; // L26: lonSlack 9 (eski 10)
+LEVELS[28].target.tolD = 8; // L29: latSlack 8 (eski 10)
+LEVELS[29].target.tolD = 8; // L30: latSlack 8 (eski 10)
+LEVELS[38].target.tolD = 8; // L39: latSlack 8 (eski 9)
+LEVELS[48].target.tolD = 7; // L49: latSlack 7 (eski 8)
+LEVELS[49].target.tolD = 7; // L50: latSlack 7 (eski 8)
 
 // ==========================================
 // BÖLÜM DEKORU: şerit çizgileri, yaya geçidi, tabela, ışık, kasis, bariyer
