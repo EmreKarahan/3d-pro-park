@@ -70,6 +70,26 @@ const SCENARIOS = [
     pose: { x: 640 - 10 - 39 - 3, y: 200, angle: 0 },
     drive: { key: 'w' },
   },
+  {
+    // Ghost repro: the exact frozen pose where the old RECT boxes kissed
+    // corner-to-corner (0.01-0.17 units) while the visible bodies had a clear
+    // gap. The chamfered body collider must NOT fire "Araçla çarptın!" here.
+    id: 'sport L37 ghost pose must NOT crash',
+    model: 'sport',
+    level: 37,
+    expectNoCrash: true,
+    pose: { x: 743.1, y: 423.8, angle: -0.336 },
+    drive: { key: 'w', reverse: true, throttle: 0.06, holdMs: 2500 },
+  },
+  {
+    // Control for the same spot: pushed into the neighbour's body -> crash.
+    id: 'sport L37 real body contact crashes',
+    model: 'sport',
+    level: 37,
+    message: 'Araçla çarptın!',
+    pose: { x: 720, y: 460, angle: -0.336 },
+    drive: { key: 'w' },
+  },
 ];
 
 async function run(browser, scenario) {
@@ -103,6 +123,45 @@ async function run(browser, scenario) {
     return { build: debug.build, start: { x: s.x, y: s.y } };
   }, scenario.pose);
   await sleep(300);
+
+  if (scenario.expectNoCrash) {
+    // Burn the spawn grace parked at the pose, then sweep the corner-kiss
+    // zone: small steps along the tail direction must never fire a crash.
+    const outcome = await page.evaluate(async (pose) => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      await sleep(1000); // > 30 fixed steps of spawn grace
+      const debug = window.__roadDebug;
+      const s = debug.session.state;
+      const tail = [Math.cos(pose.angle + Math.PI), Math.sin(pose.angle + Math.PI)];
+      const probes = [];
+      for (let k = 0; k <= 6; k += 1) {
+        s.x = pose.x + tail[0] * k * 0.8;
+        s.y = pose.y + tail[1] * k * 0.8;
+        s.speed = 0;
+        await sleep(80); // ~5 fixed steps of collision checks at this pose
+        const node = document.getElementById('crash-warning');
+        probes.push({
+          k,
+          failed: debug.session.isFailed,
+          banner: node && node.style.display === 'block' ? node.textContent : null,
+        });
+        if (debug.session.isFailed) break;
+      }
+      return { probes, build: debug.build };
+    }, scenario.pose);
+    if (SHOTS) {
+      await page.screenshot({ path: path.join(OUT, `${scenario.id.replace(/[^a-z0-9]+/gi, '_')}.png`) });
+    }
+    const fired = outcome.probes.filter((p) => p.failed || p.banner);
+    record(
+      `${scenario.id}`,
+      fired.length === 0,
+      `probes=${outcome.probes.length} fired=${JSON.stringify(fired)} build=${outcome.build}`,
+    );
+    if (errors.length) record(`${scenario.id}: no page errors`, false, errors[0]);
+    await page.close();
+    return;
+  }
 
   const outcome = await page.evaluate(async (driveKey) => {
     const key = (k, down) =>
