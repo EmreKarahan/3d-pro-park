@@ -63,7 +63,13 @@ function levelId(n) {
 
   await page.goto(`${base}/?level=${levelId(levels[0])}`, { waitUntil: 'load' });
   await page.waitForTimeout(3000);
-  await page.evaluate(() => window.__parkMenu?.close());
+  await page.evaluate(() => {
+    window.__parkMenu?.close();
+    // The welcome flow keeps the fixed-step loop stopped; remove the overlay
+    // and start the loop directly so keyboard input reaches the gameplay.
+    document.querySelector('.park-welcome')?.remove();
+    window.__parkEngine?.start();
+  });
 
   for (const n of levels) {
     const id = levelId(n);
@@ -110,28 +116,30 @@ function levelId(n) {
   }
 
   // brake lights: player car only, on with the pedal, off when released.
+  // Both lamp clusters were merged into ONE overlay mesh per light type
+  // (see RoadCarLamps), and its material is named 'road-car-brake-lamp'.
   const lights = await page.evaluate(async (levelIdValue) => {
     const engine = window.__parkEngine;
     await engine.loadLevel(levelIdValue);
     await new Promise((resolve) => setTimeout(resolve, 1500));
-    const count = (name) => {
+    const count = () => {
       let found = 0;
       engine.currentLevel.root.traverse((o) => {
-        if (o.isMesh && o.visible && o.material?.name === name) found += 1;
+        if (o.isMesh && o.visible && o.material?.name === 'road-car-brake-lamp') found += 1;
       });
       return found;
     };
-    const idle = count('road-car-brake-light');
+    const idle = count();
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 's' }));
     await new Promise((resolve) => setTimeout(resolve, 500));
-    const braking = count('road-car-brake-light');
+    const braking = count();
     window.dispatchEvent(new KeyboardEvent('keyup', { key: 's' }));
     await new Promise((resolve) => setTimeout(resolve, 1500));
-    const released = count('road-car-brake-light');
+    const released = count();
     return { idle, braking, released };
   }, levelId(levels[0] ?? 1));
   if (lights.idle !== 0) failures.push(`brake lights: ${lights.idle} lit while idle`);
-  if (lights.braking !== 2) failures.push(`brake lights: expected 2 while braking, got ${lights.braking}`);
+  if (lights.braking !== 1) failures.push(`brake lights: expected 1 lit cluster while braking, got ${lights.braking}`);
   if (lights.released !== 0) failures.push(`brake lights: ${lights.released} still lit after release`);
 
   // gear store: gear buttons exist, are >= 44px and switch the shared gear.
@@ -149,6 +157,8 @@ function levelId(n) {
   }
 
   // wheels: 2 front steer pivots + 4 roll pivots that react to input.
+  // Steer pivots turn around Y; roll pivots spin around the wheel's own
+  // axle (local X) — see createRoadCarWheels in RoadCarFactory.
   const wheels = await page.evaluate(async () => {
     const engine = window.__parkEngine;
     const read = () => {
@@ -156,7 +166,7 @@ function levelId(n) {
       engine.currentLevel.root.traverse((o) => {
         if (typeof o.name !== 'string') return;
         if (o.name.startsWith('wheel-steer:')) out.steer.push(Number(o.rotation.y.toFixed(2)));
-        if (o.name.startsWith('wheel-roll:')) out.roll.push(Number(o.rotation.z.toFixed(2)));
+        if (o.name.startsWith('wheel-roll:')) out.roll.push(Number(o.rotation.x.toFixed(2)));
       });
       return out;
     };
@@ -205,7 +215,14 @@ function levelId(n) {
   if (garage.navs !== 2 || garage.swatches < 3) failures.push(`garage: carousel controls missing (${garage.navs} navs, ${garage.swatches} swatches)`);
   if (garage.oldCards !== 0) failures.push('garage: old SVG cards still rendered');
   if (garage.afterArrow === garage.name) failures.push('garage: arrow did not change car');
-  if (!garage.selected.vehicle || !garage.selected.color || garage.selected.label !== 'SEÇİLİ') {
+  // The "selected" label is localised (SEÇİLİ / SELECTED / ...): the contract
+  // is that the choice PERSISTS, not the copy.
+  const selectedLabels = ['SEÇİLİ', 'SELECTED'];
+  if (
+    !garage.selected.vehicle ||
+    !garage.selected.color ||
+    !selectedLabels.includes(garage.selected.label ?? '')
+  ) {
     failures.push(`garage: selection not persisted (${JSON.stringify(garage.selected)})`);
   }
 

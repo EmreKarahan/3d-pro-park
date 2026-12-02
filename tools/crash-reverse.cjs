@@ -35,7 +35,13 @@ async function run(browser, model, levelNo) {
   await page.evaluate((m) => localStorage.setItem('3d-pro-park:selected-vehicle', m), model);
   await page.goto(`${BASE}/?level=${levelId}&debug=colliders`, { waitUntil: 'load' });
   await sleep(4600);
-  await page.evaluate(() => window.__parkMenu && window.__parkMenu.close());
+  await page.evaluate(() => {
+    if (window.__parkMenu) window.__parkMenu.close();
+    // The welcome flow keeps the fixed-step loop stopped; remove the overlay
+    // and start the loop directly so keyboard input reaches the gameplay.
+    document.querySelector('.park-welcome')?.remove();
+    window.__parkEngine?.start();
+  });
   await sleep(700);
 
   // Place the car with its TAIL 90 units from the left wall (inner face
