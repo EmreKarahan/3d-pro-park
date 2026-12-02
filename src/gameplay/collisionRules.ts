@@ -80,6 +80,6 @@ export interface VehicleFootprint {
  * A new model therefore needs no collision-code change: its visible body and
  * its box come from the same normalisation.
  */
-export function vehicleFootprint(): VehicleFootprint {
+export function vehicleFootprint(_definition?: unknown): VehicleFootprint {
   return { length: CAR_2D_LENGTH, width: CAR_2D_WIDTH };
 }
