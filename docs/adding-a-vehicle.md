@@ -110,9 +110,17 @@ created at the wheel's bounding-box centre:
 cloned, so shared meshes stay shared.
 
 ### Collision
-Every car uses the **same** 74 × 34 collision body (`content/roads/levels.ts`).
-A long truck can therefore never make a level unsolvable — only its looks
-differ. Traffic cars use the 2D level data's boxes, never the GLB bounds.
+Every car model gets a **chamfered OBB measured from its GLB silhouette**:
+`vehicleBodyShape(model)` in `src/gameplay/collisionRules.ts`
+(`VEHICLE_BODY_SHAPES`). The shape sits inside the visible body (wheels and
+mirror tips excluded), so contacts always match what the player sees. Traffic
+cars carry their model in the level data (`parked.model`), so the rendered mesh
+and the collider always come from the same model.
+
+When you add a car, run `npx vitest run src/gameplay/vehicleBodyShape.test.ts`:
+it measures the new GLB's body hull and verifies the profile. Until you add a
+measured entry, the model falls back to `DEFAULT_VEHICLE_BODY_SHAPE`
+(70 × 30 + c3) — conservative and inside every measured silhouette.
 
 ---
 

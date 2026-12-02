@@ -13,9 +13,9 @@ nerede?" sorusunu tek yerden yanıtlamak.
 
 | Konu | Dosya | Fonksiyon / sembol |
 |---|---|---|
-| **TEK çarpışma kuralı** | `src/gameplay/collisionRules.ts` | `CONTACT_EPSILON`, `isContactDepth()`, `collisionTag()`, `crashMessageKeyForTag()`, `substepCount()`, `vehicleFootprint()` |
+| **TEK çarpışma kuralı** | `src/gameplay/collisionRules.ts` | `CONTACT_EPSILON`, `isContactDepth()`, `collisionTag()`, `crashMessageKeyForTag()`, `substepCount()`, `vehicleBodyShape()` |
 | Çarpışma şekli (OBB) ve SAT derinliği | `src/content/roads/geometry2d.ts` | `getCorners`, `checkOBBCollision`, `getOBBMTV`, `getOBBOverlapDepth`, `circleOBBPenetration` |
-| Görünür gövde = çarpışma kutusu | `src/content/street/streetConstants.ts` | `CAR_2D_LENGTH/WIDTH` (78×38), `CAR_2D_COLLISION_LENGTH/WIDTH` (aynı 78×38) |
+| Görünür gövde = çarpışma şekli | `src/gameplay/collisionRules.ts` | `VEHICLE_BODY_SHAPES`, `vehicleBodyShape(model)` (pahlı OBB, GLB'den ölçülü) |
 | Fizik sabitleri (hız, direksiyon, fren) | `src/gameplay/RoadGameplay.ts` | `PHYS`, `REQUIRED_PARK_TIME` |
 | Entegrasyon + alt-adımlar + temas testi | `src/gameplay/RoadGameplay.ts` | `update()` → "integrate" bloğu, `detectCollision()` |
 | Kaza işleyişi (tek sefer) | `src/gameplay/RoadGameplay.ts` | `handleCollision()` |
@@ -39,21 +39,48 @@ nerede?" sorusunu tek yerden yanıtlamak.
 `src/content/roads/geometry2d.ts`
 
 - `getCorners(cx, cy, w, h, angle)` — bir kutunun 4 köşesi (2D, y aşağı).
-- `checkOBBCollision(a, b)` — iki kutu kesişiyor mu? (Ayrık Eksen Teoremi / SAT.)
+- `getChamferedCorners(cx, cy, w, h, angle, chamfer)` — köşeleri 45° kırpmış
+  dikdörtgen (8 köşe): **araç gövdelerinin çarpışma şekli**.
+- `checkOBBCollision(a, b)` — iki konveks çokgen kesişiyor mu? (SAT; çokgen de olur.)
 - `getOBBMTV(a, b)` — **Minimum Translation Vector**: en az örtüşen eksen, `{ nx, ny, depth }`.
   Normal **B'den A'ya** bakar (aracı dışarı çıkaran yön).
 - `getOBBOverlapDepth(a, b)` — yalnızca derinlik (MTV'nin `depth`'i).
+- `circlePolygonPenetration(circle, corners)` — daire–çokgen örtüşme derinliği (duba testi).
 
-Araç gövdesi tek bir sabit ayak izinden türetilir (`src/content/street/streetConstants.ts`):
+Araç mesh'i tek bir sabit ayak izine normalize edilir (`src/content/street/streetConstants.ts`):
 
 | Sabit | Değer | Anlam |
 |---|---|---|
-| `CAR_2D_LENGTH` / `CAR_2D_WIDTH` | 78 × 38 | Görünen gövde (2D birim), model normalizasyonu |
-| `CAR_2D_COLLISION_LENGTH` / `..._WIDTH` | **78 × 38** | Çarpışma kutusu = görünen gövde (iç pay yok) |
+| `CAR_2D_LENGTH` / `CAR_2D_WIDTH` | 78 × 38 | Mesh sınırlayıcı kutusu (ayna uçları dahil), model normalizasyonu |
 
-`RoadCarFactory` her GLB'yi bu 78×38 ayak izine ölçekler; kutu ile mesh aynı
-sabitten türediği için fark **0 birimdir** (hedef ≤ 0.3). Yeni bir garaj modeli
-eklendiğinde `vehicleFootprint()` aynı değeri döndürür: çarpışma kodu değişmez.
+**Ama çarpışma kutusu bu 78×38 dikdörtgen DEĞİLDİR.** O dikdörtgen, arabanın
+yuvarlak gövdesinin dışında boş köşeler içeren bir `bbox`'tır: iki araç
+köşe-köşeye yaklaştığında kutular örtüşürken görünür gövdeler arasında hâlâ
+2.9–4.2 birim boşluk kalırdı ("değmediği halde Araçla çarptın!" hatası).
+Bunun yerine her modelin **görünür gövde siluetinden ölçülmüş** pahlı bir OBB
+kullanılır (`src/gameplay/collisionRules.ts` → `VEHICLE_BODY_SHAPES`):
+
+| Model | Gövde (ölçülen) | Çarpışma şekli (uzunluk × genişlik + pah) |
+|---|---|---|
+| compact | 78 × 38 | 77 × 31 + c1 |
+| pickup | 78 × 38 | 77 × 31 + c1 |
+| sport | 77.8 × 37.6 | 76 × 31 + c6.5 |
+| suv2 | 75 × 38 (pivot +1.5 kayık) | 70 × 31 + c2.5 |
+| suv4 | 78 × 38 | 77 × 31 + c3 |
+| truck | 77.9 × 37.6 | 77 × 29 + c2.5 |
+| (bilinmeyen/test) | — | 70 × 30 + c3 (varsayılan) |
+
+- Genişlik 31 (±15.5): yan aynalar hariç düz gövde yanları (aynalar 38'e tek
+  noktada ulaşır). Tüm modellerde ±15–16'da düz yan var.
+- Uzunluk ~77 (±38.5): tampon mesafesi korunur → bariyer temasları doğru.
+- Pah (chamfer) yuvarlak köşeleri keser → köşe-köşe hayalet temas imkânsız.
+- Bu şekiller GLB'lerden ölçülür ve `vehicleBodyShape.test.ts` her model için
+  **çarpışma şekli ⊆ görünür gövde silueti** sözleşmesini doğrular: kaza varsa
+  görünür gövdeler mutlaka değiyor. Pivot/ölçek kayması da aynı testle
+  doğrulanır (gövde merkezi pivot'tan ≤ 1.5 birim).
+- Oyuncu aracının şekli seçilen modele göre (`RoadGameplayOptions.playerModel`),
+  trafik araçlarınınki motorun atadığı `parked.model` / `mover.model`'a göre
+  seçilir — çizilen mesh ile çarpışma şekli aynı modelden gelir.
 
 ### 1.2 Çarpışma kuralı (sıfır tolerans)
 
@@ -70,10 +97,14 @@ eklendiğinde `vehicleFootprint()` aynı değeri döndürür: çarpışma kodu d
 | `substepCount(distance, angleDelta)` | İki sınırdan büyüğü; kare hızından bağımsız 60 Hz sabit adım. |
 | `collisionTag(kind)` | `wall→barrier`, `cone→cone`, diğerleri `vehicle`. |
 | `crashMessageKeyForTag(tag)` | tek i18n anahtar eşlemesi (`crash.wall/cone/vehicle/generic`). |
+| `VEHICLE_BODY_SHAPES` / `vehicleBodyShape(model)` | model başına ölçülmüş pahlı gövde şekli (bkz. 1.1). |
 
-**Kural:** OBB (veya daire) örtüşme derinliği `CONTACT_EPSILON`'dan büyükse —
-nesne türü, vites (D/R/N/P) ve hız ne olursa olsun — **kaza**. Hız, kapanma
-hızı, derinlik eşiği, sürtünme süresi veya temas soğuması yoktur.
+**Kural:** gövde çokgeni (veya duvar kutusu / duba dairesi) örtüşme derinliği
+`CONTACT_EPSILON`'dan büyükse — nesne türü, vites (D/R/N/P) ve hız ne olursa
+olsun — **kaza**. Hız, kapanma hızı, derinlik eşiği, sürtünme süresi veya temas
+soğuması yoktur. Tolerans kalibrasyonu hızla değil **şekille** yapılır: çarpışma
+şekli görünür gövdenin içindedir, bu yüzden ince manevrada haksız "çarptın"
+çıkmaz, gerçek gövde teması ise her zaman kazadır.
 
 ### 1.3 Entegrasyon, alt-adımlar ve tünelleme
 
@@ -88,10 +119,10 @@ hızı, derinlik eşiği, sürtünme süresi veya temas soğuması yoktur.
 
 | Nesne | Test |
 |---|---|
-| Duvar / çit / bariyer | OBB SAT (`getOBBOverlapDepth`) |
-| Park halindeki araç | OBB SAT, kutu = veri `w×h` (78×38) |
-| Hareketli araç | OBB SAT, kutu = veri `w×h` (78×38) |
-| Duba | `circleOBBPenetration` (daire–OBB) |
+| Duvar / çit / bariyer | pahlı oyuncu çokgeni vs duvar kutusu (SAT) |
+| Park halindeki araç | pahlı gövde vs pahlı gövde (SAT), şekil = aracın modeli |
+| Hareketli araç | pahlı gövde vs pahlı gövde (SAT), şekil = aracın modeli |
+| Duba | `circlePolygonPenetration` (daire–pahlı gövde) |
 
 Temas varsa `handleCollision(hit)` çağrılır ve döngü kırılır. Kayma,
 depenetrasyon, "temas pozunda durdur" veya sıkışma güvenlik ağı **yoktur**.
@@ -268,16 +299,34 @@ ekleyin (`name`, `parTime`, `start`, `target`, `walls`, `parkedCars`, `cones`,
 
 | Araç | Ne yapar |
 |---|---|
-| `?debug=1` (veya `debugRoad=1`) | İlk temasta **dondurur** ve tanı kaydeder (`debugFreeze`); tüm kutular + çakışan iki kutu (oyuncu mavi, vurulan sarı) çizilir. |
-| `?debug=colliders` | Gerçek oyun kuralları çalışır; yalnızca çarpışma kutuları görünür (oyuncu kutusu her adımda aracı izler). |
+| `?debug=1` (veya `debugRoad=1`) | İlk temasta **dondurur** ve tanı kaydeder (`debugFreeze`); tüm çarpışma şekilleri (araçlarda gerçek pahlı gövde) + çakışan iki şekil (oyuncu mavi, vurulan sarı) çizilir. |
+| `?debug=colliders` | Gerçek oyun kuralları çalışır; yalnızca çarpışma şekilleri görünür (oyuncu şekli her adımda aracı izler). |
 | `window.__roadDebug` | `build` (her yeniden başlatmada artar), `session` (canlı `RoadGameplay`), `level`, `freeze`, `camera`, `cameraMode`. |
 | `window.__parkEngine` | Motor (kamera çevirme, sahne, `isRunning`, `start/stop`). |
 | `console.info('[road] …')` | Her kaza `collision <kind> <detail> car=(…, depth=…)` olarak loglanır. |
 | `?sai=r62,t0,b21,l62` | Sahte güvenli alan (çentik) ölçüsü — HUD testleri için. |
 
 Doğrulama betikleri (`tools/`): `crash-zero-tolerance.cjs` (duvar/park/mover/
-duba, yavaş temas → mesaj → yeniden başlatma, ekran görüntüleri),
-`crash-reverse.cjs`, `verify-road.cjs`; tarayıcı testleri `npm run dev` ile.
+duba + **L37 hayalet pozu çarpmıyor / gerçek gövde teması çarpıyor**, yavaş
+temas → mesaj → yeniden başlatme, ekran görüntüleri), `crash-reverse.cjs`,
+`verify-road.cjs`; tarayıcı testleri `npm run dev` ile.
+
+**Araç-araç hayalet teması nasıl doğrulanır:**
+
+1. `npx vitest run src/gameplay/vehicleBodyShape.test.ts` — her GLB'nin
+   görünür gövde siluetini yeniden ölçer; çarpışma şeklinin siluetin İÇİNDE
+   olduğunu, pivot kayması olmadığını ve tampon mesafesinin korunduğunu
+   doğrular (yeni model eklerken de bu testi çalıştırın).
+2. `npx vitest run src/gameplay/collisionMatrix.test.ts` — 5 nesne × 2 vites ×
+   4 hız (0.02 creep dahil) × 3 açı: her gerçek temas kaza, 0.5 birim
+   açıklıklı yakın geçiş kaza değil.
+3. `npx vitest run src/gameplay/RoadGameplay.test.ts` — L37 hayalet pozu
+   (köşe öpücüğü, görünür boşluk) çarpmaz; aynı yerde gerçek gövde çakışması
+   çarpar.
+4. `npm run dev` + `node tools/crash-zero-tolerance.cjs` — gerçek tarayıcıda
+   aynı senaryolar + ekran görüntüleri (`tools/shots/zero-tolerance/`).
+5. `?debug=colliders` ile oyun içinde çarpışma şekillerini görünür yapın:
+   araçlarda pahlı gövde (aynalar hariç), duvarlarda kutu, dubalarda daire.
 
 ---
 
