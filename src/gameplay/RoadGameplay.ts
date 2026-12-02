@@ -1,9 +1,10 @@
 ﻿import * as THREE from 'three';
 import { to3DX, to3DZ, type RoadLevel } from '../content/roads/levels';
 import {
-  circleOBBPenetration,
-  getCorners,
+  circlePolygonPenetration,
+  getChamferedCorners,
   getOBBOverlapDepth,
+  getCorners,
 } from '../content/roads/geometry2d';
 import type { StreetMover } from '../content/street/streetLevel';
 import type { GameInputState } from '../input/types';
@@ -11,7 +12,7 @@ import {
   GRACE_STEPS,
   isContactDepth,
   substepCount,
-  vehicleFootprint,
+  vehicleBodyShape,
   type CollisionKind,
 } from './collisionRules';
 
@@ -41,6 +42,8 @@ export interface RoadGameplayOptions {
   moverMeshes: readonly THREE.Object3D[];
   /** Mover state objects (mutated in place, same order as `moverMeshes`). */
   movers: StreetMover[];
+  /** Road car model of the player (selects the measured body shape). */
+  playerModel?: string;
   /** Player brake/ reverse light controller (player car only). */
   carLights?: { setLights(brake: boolean, reverse: boolean): void } | null;
   /** Player steer/roll wheel rig (player car only). */
@@ -70,10 +73,10 @@ export interface CollisionDebug {
   detail: string;
   /** SAT MTV overlap depth in 2D units (ghost hits are ~0–2). */
   penetration: number;
-  /** Player collider box (centre + full size). */
-  car: { x: number; y: number; angle: number; w: number; h: number };
-  /** Hit collider box (centre + full size; cones as 2r squares). */
-  box: { x: number; y: number; angle: number; w: number; h: number };
+  /** Player collider polygon (centre + full size + corner chamfer). */
+  car: { x: number; y: number; angle: number; w: number; h: number; chamfer?: number };
+  /** Hit collider polygon (cones as 2r squares). */
+  box: { x: number; y: number; angle: number; w: number; h: number; chamfer?: number };
   /** Seconds since level start. */
   elapsed: number;
 }
@@ -83,13 +86,10 @@ interface CollisionHit {
   index: number;
   detail: string;
   penetration: number;
-  box: { x: number; y: number; w: number; h: number; angle: number };
+  box: { x: number; y: number; w: number; h: number; angle: number; chamfer?: number };
 }
 
 const REQUIRED_PARK_TIME = 1.4;
-
-/** Visible body footprint = collision box (single source of truth). */
-const FOOTPRINT = vehicleFootprint();
 
 const PHYS = {
   maxSpeed: 1.55,
@@ -115,6 +115,8 @@ export class RoadGameplay {
   private completed = false;
   private frozen = false;
   private lastCollisionDebug: CollisionDebug | null = null;
+  /** Visible body shape of the selected player model. */
+  private readonly body = vehicleBodyShape();
   private elapsedSeconds = 0;
   private parkingTimer = 0;
   private lastProgress = 0;
@@ -127,6 +129,7 @@ export class RoadGameplay {
     this.carMesh = options.carMesh;
     this.moverMeshes = options.moverMeshes;
     this.movers = options.movers;
+    this.body = vehicleBodyShape(options.playerModel);
     this.state = {
       x: options.level.start.x,
       y: options.level.start.y,
@@ -279,9 +282,18 @@ export class RoadGameplay {
     }
   }
 
-  /** Corners of the player collider at an arbitrary pose. */
-  private carCornersAt(x: number, y: number, angle = this.state.angle): ReturnType<typeof getCorners> {
-    return getCorners(x, y, FOOTPRINT.length, FOOTPRINT.width, angle);
+  /**
+   * Collider polygon of the player at an arbitrary pose: the measured
+   * chamfered body shape of the selected model (flat flanks, rounded corners).
+   */
+  private carCornersAt(x: number, y: number, angle = this.state.angle): ReturnType<typeof getChamferedCorners> {
+    return getChamferedCorners(x, y, this.body.halfLength * 2, this.body.halfWidth * 2, angle, this.body.chamfer);
+  }
+
+  /** Collider polygon of a traffic car (its own measured body shape). */
+  private trafficCorners(car: { x: number; y: number; angle: number; model?: string }): ReturnType<typeof getChamferedCorners> {
+    const shape = vehicleBodyShape(car.model);
+    return getChamferedCorners(car.x, car.y, shape.halfLength * 2, shape.halfWidth * 2, car.angle, shape.chamfer);
   }
 
   /**
@@ -313,30 +325,30 @@ export class RoadGameplay {
     for (let i = 0; i < parked.length; i += 1) {
       const p = parked[i];
       if (!p) continue;
-      const box = { x: p.x, y: p.y, w: p.w, h: p.h, angle: p.angle };
-      const depth = getOBBOverlapDepth(corners, getCorners(box.x, box.y, box.w, box.h, box.angle));
+      const target = this.trafficCorners(p);
+      const depth = getOBBOverlapDepth(corners, target);
       if (!isContactDepth(depth)) continue;
       return {
         kind: 'parked',
         index: i,
         detail: `parked#${i} at(${Math.round(p.x)},${Math.round(p.y)})`,
         penetration: depth,
-        box,
+        box: this.trafficBox(p),
       };
     }
 
     for (let i = 0; i < this.movers.length; i += 1) {
       const m = this.movers[i];
       if (!m) continue;
-      const box = { x: m.x, y: m.y, w: m.w, h: m.h, angle: m.angle };
-      const depth = getOBBOverlapDepth(corners, getCorners(box.x, box.y, box.w, box.h, box.angle));
+      const target = this.trafficCorners(m);
+      const depth = getOBBOverlapDepth(corners, target);
       if (!isContactDepth(depth)) continue;
       return {
         kind: 'mover',
         index: i,
         detail: `mover#${i} at(${Math.round(m.x)},${Math.round(m.y)})`,
         penetration: depth,
-        box,
+        box: this.trafficBox(m),
       };
     }
 
@@ -345,14 +357,7 @@ export class RoadGameplay {
       const c = cones[i];
       if (!c) continue;
       const radius = c.r ?? 10;
-      const depth = circleOBBPenetration(
-        { x: c.x, y: c.y, r: radius },
-        car.x,
-        car.y,
-        FOOTPRINT.length,
-        FOOTPRINT.width,
-        car.angle,
-      );
+      const depth = circlePolygonPenetration({ x: c.x, y: c.y, r: radius }, corners);
       if (!isContactDepth(depth)) continue;
       // Represent the circle as a 2r square for the debug overlay (approximate).
       return {
@@ -365,6 +370,26 @@ export class RoadGameplay {
     }
 
     return null;
+  }
+
+  /** Debug-overlay box (bbox + chamfer) of a traffic car's body shape. */
+  private trafficBox(car: { x: number; y: number; angle: number; model?: string }): {
+    x: number;
+    y: number;
+    angle: number;
+    w: number;
+    h: number;
+    chamfer?: number;
+  } {
+    const shape = vehicleBodyShape(car.model);
+    return {
+      x: car.x,
+      y: car.y,
+      angle: car.angle,
+      w: shape.halfLength * 2,
+      h: shape.halfWidth * 2,
+      chamfer: shape.chamfer,
+    };
   }
 
   /**
@@ -386,8 +411,9 @@ export class RoadGameplay {
           x: +car.x.toFixed(1),
           y: +car.y.toFixed(1),
           angle: +car.angle.toFixed(3),
-          w: FOOTPRINT.length,
-          h: FOOTPRINT.width,
+          w: this.body.halfLength * 2,
+          h: this.body.halfWidth * 2,
+          chamfer: this.body.chamfer,
         },
         box: hit.box,
         elapsed: Math.round(this.elapsedSeconds * 100) / 100,
@@ -405,8 +431,8 @@ export class RoadGameplay {
     // Full diagnostic: what was hit + exactly where the car is (2D units).
     console.warn(
       `[road] collision ${hit.kind} ${hit.detail} car=(x=${this.state.x.toFixed(1)}, y=${this.state.y.toFixed(1)}, ` +
-        `angle=${this.state.angle.toFixed(2)}, collider=${FOOTPRINT.length}x${FOOTPRINT.width}, ` +
-        `depth=${hit.penetration.toFixed(2)})`,
+        `angle=${this.state.angle.toFixed(2)}, collider=${this.body.halfLength * 2}x${this.body.halfWidth * 2}` +
+        `+c${this.body.chamfer}, depth=${hit.penetration.toFixed(2)})`,
     );
     this.failed = true;
     this.options.onCrash?.();

@@ -11,7 +11,8 @@ import {
   staticBoxes,
 } from '../content/roads/planner';
 import { getCorners } from '../content/roads/geometry2d';
-import { CAR_2D_LENGTH, CAR_2D_WIDTH } from '../content/street/streetConstants';
+import { getChamferedCorners } from '../content/roads/geometry2d';
+import { vehicleBodyShape } from './collisionRules';
 import { ROAD_CAR_MODELS } from '../rendering/RoadCarFactory';
 import type { GameInputState } from '../input/types';
 
@@ -67,9 +68,10 @@ function arena(kind: 'wall' | 'parked' | 'mover' | 'cone'): RoadLevel {
   return level;
 }
 
-/** Visible body footprint of a traffic car. */
+/** Visible body polygon of a car (chamfered, default model). */
 function carBody(x: number, y: number, angle: number): ReturnType<typeof getCorners> {
-  return getCorners(x, y, CAR_2D_LENGTH, CAR_2D_WIDTH, angle);
+  const shape = vehicleBodyShape();
+  return getChamferedCorners(x, y, shape.halfLength * 2, shape.halfWidth * 2, angle, shape.chamfer);
 }
 
 describe('ghost crash detector', () => {

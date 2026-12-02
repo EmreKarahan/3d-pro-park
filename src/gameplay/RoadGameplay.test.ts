@@ -177,19 +177,43 @@ describe('zero tolerance: contact = crash', () => {
     expect(crashes).toHaveLength(1);
   });
 
-  it('ghost pose from the old Level 37 repro now crashes even at parking speed', () => {
+  it('the old Level 37 ghost pose (corner kiss, visible gap) does NOT crash', () => {
     const level = roadLevelAt(36);
     const crashes: string[] = [];
     const gameplay = makeGameplay(level, crashes);
     const st = gameplay.state;
-    // Exact frozen contact pose recorded from the old ghost-hit repro.
+    // Exact frozen pose from the ghost-hit repro: the RECT boxes kissed
+    // corner-to-corner at 0.01-0.17 units while the visible bodies had a
+    // clear gap. The chamfered body collider must not see a contact.
     st.x = 743.1;
     st.y = 423.8;
     st.angle = -0.336;
     st.speed = 0;
     for (let i = 0; i < 32; i += 1) gameplay.update(1 / 60, input());
-    expect(gameplay.isFailed).toBe(true);
+    // Creep backwards for a full second: still only the empty bbox corners.
+    for (let i = 0; i < 60 && !gameplay.isFailed; i += 1) {
+      gameplay.update(1 / 60, input({ gear: 'R', reverse: true, throttle: 0.06 }));
+    }
+    expect(gameplay.isFailed, `ghost crash: ${crashes.join(',')}`).toBe(false);
+    expect(crashes).toEqual([]);
+  });
+
+  it('a REAL body overlap at the same spot still crashes', () => {
+    const level = roadLevelAt(36);
+    const crashes: string[] = [];
+    const gameplay = makeGameplay(level, crashes);
+    const st = gameplay.state;
+    // Park the car right on top of the slot neighbour (centers ~11 units
+    // apart): the visible bodies genuinely interpenetrate.
+    st.x = 720;
+    st.y = 460;
+    st.angle = -0.336;
+    st.speed = 0;
+    for (let i = 0; i < 32; i += 1) gameplay.update(1 / 60, input());
+    gameplay.update(1 / 60, input());
+    expect(gameplay.isFailed, 'real overlap must crash').toBe(true);
     expect(crashes).toHaveLength(1);
+    expect(crashes[0]!.startsWith('parked:')).toBe(true);
   });
 });
 

@@ -66,18 +66,23 @@ function parseGLB(path: string): {
     const world = multiply(parent, local);
     if (node.mesh !== undefined) {
       const mesh = json.meshes[node.mesh];
+      if (!mesh) return;
       const name = (node.name ?? mesh.name ?? '').toLowerCase().replace(/[\s_]+/g, '_');
       for (const prim of mesh.primitives) {
         const accessor = json.accessors[prim.attributes.POSITION];
-        const view = json.bufferViews[accessor.bufferView];
+        const view = accessor ? json.bufferViews[accessor.bufferView] : undefined;
+        if (!accessor || !view) continue;
         const base = (view.byteOffset ?? 0) + (accessor.byteOffset ?? 0);
         const points: Vec3[] = [];
         for (let i = 0; i < accessor.count; i += 1) {
           const o = base + i * 12;
+          const px = bin.readFloatLE(o);
+          const py = bin.readFloatLE(o + 4);
+          const pz = bin.readFloatLE(o + 8);
           points.push({
-            x: world[0] * bin.readFloatLE(o) + world[4] * bin.readFloatLE(o + 4) + world[8] * bin.readFloatLE(o + 8) + world[12],
-            y: world[1] * bin.readFloatLE(o) + world[5] * bin.readFloatLE(o + 4) + world[9] * bin.readFloatLE(o + 8) + world[13],
-            z: world[2] * bin.readFloatLE(o) + world[6] * bin.readFloatLE(o + 4) + world[10] * bin.readFloatLE(o + 8) + world[14],
+            x: world[0]! * px + world[4]! * py + world[8]! * pz + world[12]!,
+            y: world[1]! * px + world[5]! * py + world[9]! * pz + world[13]!,
+            z: world[2]! * px + world[6]! * py + world[10]! * pz + world[14]!,
           });
         }
         meshes.push({ name, points });
@@ -85,7 +90,8 @@ function parseGLB(path: string): {
     }
     for (const child of node.children ?? []) visit(child, world);
   };
-  for (const root of json.scenes[json.scene ?? 0].nodes) visit(root, IDENTITY);
+  const scene = json.scenes[json.scene ?? 0];
+  for (const root of scene?.nodes ?? []) visit(root, IDENTITY);
   return { meshes };
 }
 
@@ -114,10 +120,10 @@ function nodeMatrix(node: glTFNode): number[] {
     2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y),
   ];
   return [
-    m[0] * s[0], m[1] * s[0], m[2] * s[0], 0,
-    m[3] * s[1], m[4] * s[1], m[5] * s[1], 0,
-    m[6] * s[2], m[7] * s[2], m[8] * s[2], 0,
-    t[0], t[1], t[2], 1,
+    m[0]! * s[0]!, m[1]! * s[0]!, m[2]! * s[0]!, 0,
+    m[3]! * s[1]!, m[4]! * s[1]!, m[5]! * s[1]!, 0,
+    m[6]! * s[2]!, m[7]! * s[2]!, m[8]! * s[2]!, 0,
+    t[0]!, t[1]!, t[2]!, 1,
   ];
 }
 

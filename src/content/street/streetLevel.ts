@@ -31,6 +31,13 @@ export interface StreetParkedCar {
   h: number;
   angle: number;
   color?: string;
+  /**
+   * Road car model rendered (and colliding) here. Assigned by the engine when
+   * it picks the traffic GLB; the collider uses the model's measured body
+   * shape. Synthetic/test data without a model falls back to the default
+   * shape.
+   */
+  model?: string;
 }
 
 export interface StreetCone {

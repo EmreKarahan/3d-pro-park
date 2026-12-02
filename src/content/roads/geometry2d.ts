@@ -108,10 +108,19 @@ export function getOBBMTV(cornersA: Vec2[], cornersB: Vec2[]): { nx: number; ny:
   let ax = 0;
   let ay = 0;
   let best = Infinity;
-  const cax = (cornersA[0]!.x + cornersA[2]!.x) / 2;
-  const cay = (cornersA[0]!.y + cornersA[2]!.y) / 2;
-  const cbx = (cornersB[0]!.x + cornersB[2]!.x) / 2;
-  const cby = (cornersB[0]!.y + cornersB[2]!.y) / 2;
+  // Centroids: vertex average, correct for ANY convex polygon (the old
+  // "corners[0] + corners[2]" midpoint was only valid for parallelograms).
+  const centroid = (poly: Vec2[]): Vec2 => {
+    let sx = 0;
+    let sy = 0;
+    for (const p of poly) {
+      sx += p.x;
+      sy += p.y;
+    }
+    return { x: sx / poly.length, y: sy / poly.length };
+  };
+  const ca = centroid(cornersA);
+  const cb = centroid(cornersB);
 
   for (const polygon of [cornersA, cornersB]) {
     for (let i = 0; i < polygon.length; i += 1) {
@@ -141,7 +150,7 @@ export function getOBBMTV(cornersA: Vec2[], cornersB: Vec2[]): { nx: number; ny:
       if (overlap <= 0) return null;
       if (overlap < best) {
         // Orient the axis from B toward A (the escaping direction).
-        if (ux * (cax - cbx) + uy * (cay - cby) < 0) {
+        if (ux * (ca.x - cb.x) + uy * (ca.y - cb.y) < 0) {
           ux = -ux;
           uy = -uy;
         }
@@ -200,4 +209,37 @@ export function circleOBBPenetration(
 
   const dist = Math.hypot(localX - closestX, localY - closestY);
   return circle.r - dist;
+}
+
+/**
+ * Circle-vs-convex-polygon overlap depth (0 when separated). Same semantics as
+ * `circleOBBPenetration`, but for the chamfered vehicle body polygon.
+ */
+export function circlePolygonPenetration(
+  circle: { x: number; y: number; r: number },
+  corners: Vec2[],
+): number {
+  let minDistance = Number.POSITIVE_INFINITY;
+  let hasPositive = false;
+  let hasNegative = false;
+  for (let i = 0; i < corners.length; i += 1) {
+    const a = corners[i]!;
+    const b = corners[(i + 1) % corners.length]!;
+    // Point-to-segment distance.
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len2 = dx * dx + dy * dy;
+    let t = len2 > 0 ? ((circle.x - a.x) * dx + (circle.y - a.y) * dy) / len2 : 0;
+    t = Math.max(0, Math.min(1, t));
+    minDistance = Math.min(minDistance, Math.hypot(circle.x - (a.x + t * dx), circle.y - (a.y + t * dy)));
+    // Winding-agnostic inside test: consistent sign on every edge.
+    const cross = dx * (circle.y - a.y) - dy * (circle.x - a.x);
+    if (cross > 0) hasPositive = true;
+    else if (cross < 0) hasNegative = true;
+  }
+  if (!(hasPositive && hasNegative)) {
+    // Centre inside the polygon: the circle is in by at least its radius.
+    return circle.r + minDistance;
+  }
+  return circle.r - minDistance;
 }

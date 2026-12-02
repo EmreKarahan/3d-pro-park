@@ -3,11 +3,13 @@ import type * as THREE from 'three';
 import { RoadGameplay } from './RoadGameplay';
 import type { RoadLevel } from '../content/roads/levels';
 import {
-  circleOBBPenetration,
+  circlePolygonPenetration,
   getCorners,
+  getChamferedCorners,
   getOBBOverlapDepth,
 } from '../content/roads/geometry2d';
 import { CAR_2D_LENGTH, CAR_2D_WIDTH } from '../content/street/streetConstants';
+import { vehicleBodyShape } from './collisionRules';
 import type { GameInputState } from '../input/types';
 
 /**
@@ -78,6 +80,18 @@ function makeGameplay(level: RoadLevel, crashes: string[]) {
   });
 }
 
+/** Player collider polygon (chamfered body, default model). */
+function carPolygon(x: number, y: number, angle: number): ReturnType<typeof getChamferedCorners> {
+  const shape = vehicleBodyShape();
+  return getChamferedCorners(x, y, shape.halfLength * 2, shape.halfWidth * 2, angle, shape.chamfer);
+}
+
+/** Traffic-car collider polygon (chamfered body, default model). */
+function trafficPolygon(car: { x: number; y: number; angle: number }): ReturnType<typeof getChamferedCorners> {
+  const shape = vehicleBodyShape();
+  return getChamferedCorners(car.x, car.y, shape.halfLength * 2, shape.halfWidth * 2, car.angle, shape.chamfer);
+}
+
 /** SAT/circle overlap depth of the car at (x,y,angle) against the target. */
 function depthAt(
   kind: Kind,
@@ -87,17 +101,13 @@ function depthAt(
   angle: number,
 ): number {
   if (kind === 'cone') {
-    return circleOBBPenetration(
-      { x: target.x, y: target.y, r: target.w / 2 },
-      x,
-      y,
-      CAR_2D_LENGTH,
-      CAR_2D_WIDTH,
-      angle,
-    );
+    return circlePolygonPenetration({ x: target.x, y: target.y, r: target.w / 2 }, carPolygon(x, y, angle));
+  }
+  if (kind === 'parked' || kind === 'mover') {
+    return getOBBOverlapDepth(carPolygon(x, y, angle), trafficPolygon(target));
   }
   return getOBBOverlapDepth(
-    getCorners(x, y, CAR_2D_LENGTH, CAR_2D_WIDTH, angle),
+    carPolygon(x, y, angle),
     getCorners(target.x, target.y, target.w, target.h, target.angle),
   );
 }
@@ -170,10 +180,14 @@ function runClosePass(kind: Kind): { crashed: boolean; detail: string } {
   const gameplay = makeGameplay(level, crashes);
   const st = gameplay.state;
   // Long axis along y; left flank 0.5 units from the target's right face.
+  // Vehicle targets use their chamfered body polygon (rightmost vertex).
+  const shape = vehicleBodyShape();
   const rightFace =
-    target.x + Math.abs(Math.cos(target.angle)) * target.w / 2 + Math.abs(Math.sin(target.angle)) * target.h / 2;
+    kind === 'parked' || kind === 'mover'
+      ? Math.max(...trafficPolygon(target).map((p) => p.x))
+      : target.x + Math.abs(Math.cos(target.angle)) * target.w / 2 + Math.abs(Math.sin(target.angle)) * target.h / 2;
   st.angle = Math.PI / 2;
-  st.x = rightFace + 0.5 + CAR_2D_WIDTH / 2;
+  st.x = rightFace + 0.5 + shape.halfWidth;
   st.y = target.y - 160;
   st.speed = 0;
   for (let i = 0; i < 32; i += 1) gameplay.update(1 / 60, input('D', 0));
@@ -211,9 +225,13 @@ describe('collision matrix: any contact is a crash', () => {
     });
   }
 
-  it('body box is the visible 78x38 footprint', () => {
-    const corners = getCorners(0, 0, CAR_2D_LENGTH, CAR_2D_WIDTH, 0);
-    expect(corners).toHaveLength(4);
+  it('the collider is the chamfered visible body, inside the 78x38 mesh box', () => {
+    const shape = vehicleBodyShape();
+    const corners = carPolygon(0, 0, 0);
+    expect(corners).toHaveLength(8);
+    // The body collider is strictly inside the normalised mesh bounding box.
+    expect(shape.halfLength).toBeLessThanOrEqual(CAR_2D_LENGTH / 2);
+    expect(shape.halfWidth).toBeLessThanOrEqual(CAR_2D_WIDTH / 2);
     expect(CAR_2D_LENGTH).toBe(78);
     expect(CAR_2D_WIDTH).toBe(38);
   });

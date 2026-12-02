@@ -54,9 +54,10 @@ import { RoadGameplay, type CollisionDebug } from '../gameplay/RoadGameplay';
 import {
   CRASH_RESTART_DELAY_SECONDS,
   collisionTag,
-  vehicleFootprint,
+  vehicleBodyShape,
 } from '../gameplay/collisionRules';
 import { roadLevelFromId, to3DX, to3DZ } from '../content/roads/levels';
+import { getChamferedCorners } from '../content/roads/geometry2d';
 import { vehicleRegistry } from '../garage/VehicleRegistry';
 import type { StreetLevel } from '../content/street/streetLevel';
 
@@ -565,15 +566,18 @@ export class GameEngine {
     carInstances.push(player);
     root.add(player.root);
 
-    // Parked cars (same 2D list used by collisions).
+    // Parked cars (same 2D list used by collisions). The picked model is
+    // written back into the level copy so the collider uses the SAME measured
+    // body shape as the rendered mesh.
     level.parkedCars.forEach((parked, parkedIndex) => {
       const seed =
         index * 31 +
         parkedIndex * 17 +
         Math.round(parked.x / 40) * 7 +
         Math.round(parked.y / 40) * 13;
+      parked.model = pickTrafficModel(seed);
       const instance = carFactory.create(parked.color ?? '#ef4444', {
-        model: pickTrafficModel(seed),
+        model: parked.model,
         mergeStatic: true,
       });
       instance.root.position.set(to3DX(parked.x), 0, to3DZ(parked.y));
@@ -586,8 +590,9 @@ export class GameEngine {
     const moverMeshes: THREE.Object3D[] = [];
     level.movers.forEach((mover, moverIndex) => {
       const seed = index * 23 + moverIndex * 41 + 5;
+      mover.model = pickTrafficModel(seed);
       const instance = carFactory.create(mover.color ?? '#14b8a6', {
-        model: pickTrafficModel(seed),
+        model: mover.model,
         mergeStatic: true,
       });
       instance.root.position.set(to3DX(mover.x), 0, to3DZ(mover.y));
@@ -684,17 +689,50 @@ export class GameEngine {
       root.add(mesh);
       return mesh;
     };
+    /**
+     * Vehicle colliders are CHAMFERED (octagon): a flat plate of the exact
+     * body shape, so the overlay shows the real collider, not its bbox.
+     */
+    const addDebugVehicle = (
+      shape: { halfLength: number; halfWidth: number; chamfer: number },
+      x2d: number,
+      y2d: number,
+      angle = 0,
+      material: THREE.Material = debugMaterial ?? new THREE.MeshBasicMaterial(),
+      y = 0.3,
+    ): THREE.Mesh | null => {
+      const poly = getChamferedCorners(
+        x2d,
+        y2d,
+        shape.halfLength * 2,
+        shape.halfWidth * 2,
+        angle,
+        shape.chamfer,
+      );
+      // Shape XY -> world XZ: rotation.x = -PI/2 maps shape +Y to world -Z,
+      // so the 2D y axis is negated here (the two mirrors cancel).
+      const shape3 = new THREE.Shape(
+        poly.map((p) => new THREE.Vector2((p.x - x2d) * 0.1, -(p.y - y2d) * 0.1)),
+      );
+      const geo = new THREE.ExtrudeGeometry(shape3, { depth: 0.5, bevelEnabled: false });
+      debugGeometries.push(geo);
+      const mesh = new THREE.Mesh(geo, material);
+      mesh.position.set(to3DX(x2d), y, to3DZ(y2d));
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.rotation.z = 0;
+      root.add(mesh);
+      return mesh;
+    };
     let playerDebugMesh: THREE.Mesh | null = null;
     if (debug) {
       // Walls: top-left rects -> center for the box.
       for (const w of level.walls) addDebugBox(w.w, w.h, w.x + w.w / 2, w.y + w.h / 2);
-      // Parked/moving cars: collider = the visible 78x38 body, exactly.
-      for (const p of level.parkedCars) addDebugBox(p.w, p.h, p.x, p.y, p.angle);
-      for (const m of level.movers) addDebugBox(m.w, m.h, m.x, m.y, m.angle);
-      // Player: the same visible-body box, follows the car every fixed step.
-      playerDebugMesh = addDebugBox(
-        vehicleFootprint().length,
-        vehicleFootprint().width,
+      // Parked/moving cars: the measured chamfered body shape of their model.
+      for (const p of level.parkedCars) addDebugVehicle(vehicleBodyShape(p.model), p.x, p.y, p.angle);
+      for (const m of level.movers) addDebugVehicle(vehicleBodyShape(m.model), m.x, m.y, m.angle);
+      // Player: the same body shape, follows the car every fixed step.
+      playerDebugMesh = addDebugVehicle(
+        vehicleBodyShape(playerModel),
         level.start.x,
         level.start.y,
         level.start.angle,
@@ -740,14 +778,30 @@ export class GameEngine {
       if (!freezeHighlight) return;
       const make = (
         material: THREE.Material,
-        box: { x: number; y: number; w: number; h: number; angle: number },
+        box: { x: number; y: number; w: number; h: number; angle: number; chamfer?: number },
         y: number,
       ): THREE.Mesh => {
-        const geo = new THREE.BoxGeometry(box.w * 0.1, 0.8, box.h * 0.1);
+        // Vehicle bodies draw their real chamfered collider; walls/cones stay
+        // boxes (their colliders ARE boxes).
+        const geo =
+          box.chamfer !== undefined
+            ? new THREE.ExtrudeGeometry(
+                new THREE.Shape(
+                  getChamferedCorners(box.x, box.y, box.w, box.h, box.angle, box.chamfer).map(
+                    (p) => new THREE.Vector2((p.x - box.x) * 0.1, -(p.y - box.y) * 0.1),
+                  ),
+                ),
+                { depth: 0.8, bevelEnabled: false },
+              )
+            : new THREE.BoxGeometry(box.w * 0.1, 0.8, box.h * 0.1);
         debugGeometries.push(geo);
         const mesh = new THREE.Mesh(geo, material);
         mesh.position.set(to3DX(box.x), y, to3DZ(box.y));
-        mesh.rotation.y = -box.angle;
+        if (box.chamfer !== undefined) {
+          mesh.rotation.x = -Math.PI / 2;
+        } else {
+          mesh.rotation.y = -box.angle;
+        }
         root.add(mesh);
         return mesh;
       };
@@ -780,6 +834,7 @@ export class GameEngine {
       carMesh: player.root,
       moverMeshes,
       movers: level.movers,
+      playerModel,
       carLights: player.lights,
       carWheels: player.wheels,
       onDriveState: (speed01, braking) => this.events.emit('drive:state', { speed01, braking }),
