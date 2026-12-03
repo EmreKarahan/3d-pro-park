@@ -5,7 +5,7 @@ import type { RoadLevel } from '../content/roads/levels';
 import { ROAD_LEVEL_COUNT, roadLevelAt } from '../content/roads/levels';
 import { vehicleBodyShape } from './collisionRules';
 import { pickTrafficModel, ROAD_CAR_MODELS } from '../rendering/RoadCarFactory';
-import { getChamferedCorners, getOBBOverlapDepth, type Vec2 } from '../content/roads/geometry2d';
+import { getChamferedCorners, type Vec2 } from '../content/roads/geometry2d';
 import { polygonDistance } from '../content/roads/planner';
 import type { GameInputState } from '../input/types';
 

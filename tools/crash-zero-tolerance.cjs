@@ -46,7 +46,7 @@ const SCENARIOS = [
     id: 'sport L5 parked car creep',
     model: 'sport',
     level: 5,
-    message: 'Araçla çarptın!',
+    message: 'Araçla çarpıştın!',
     // Parked car at (430,410), angle 0 (78x38). Approach from the left with
     // the nose +x, 3 units clear; the low wall (y 310..340) stays clear.
     pose: { x: 430 - 39 - 39 - 3, y: 410, angle: 0 },
@@ -56,7 +56,7 @@ const SCENARIOS = [
     id: 'suv4 L10 mover creep',
     model: 'suv4',
     level: 10,
-    message: 'Araçla çarptın!',
+    message: 'Araçla çarpıştın!',
     // Mover at (580,200) moving on y. Approach from x=500, nose +x.
     pose: { x: 500, y: 200, angle: 0 },
     drive: { key: 'w' },
@@ -73,7 +73,7 @@ const SCENARIOS = [
   {
     // Ghost repro: the exact frozen pose where the old RECT boxes kissed
     // corner-to-corner (0.01-0.17 units) while the visible bodies had a clear
-    // gap. The chamfered body collider must NOT fire "Araçla çarptın!" here.
+    // gap. The chamfered body collider must NOT fire "Araçla çarpıştın!" here.
     id: 'sport L37 ghost pose must NOT crash',
     model: 'sport',
     level: 37,
@@ -86,7 +86,7 @@ const SCENARIOS = [
     id: 'sport L37 real body contact crashes',
     model: 'sport',
     level: 37,
-    message: 'Araçla çarptın!',
+    message: 'Araçla çarpıştın!',
     pose: { x: 720, y: 460, angle: -0.336 },
     drive: { key: 'w' },
   },
