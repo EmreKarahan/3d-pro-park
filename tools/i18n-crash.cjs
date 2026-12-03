@@ -34,7 +34,14 @@ async function runCrash(browser, language, expected) {
   }, language);
   await page.goto(`${BASE}/?level=level_001&debug=colliders`, { waitUntil: 'load' });
   await sleep(4300);
-  await page.evaluate(() => window.__parkMenu.close());
+  await page.evaluate(() => {
+    window.__parkMenu.close();
+    // The welcome flow keeps the fixed-step loop stopped; remove the overlay
+    // and start the loop directly so keyboard input reaches the gameplay
+    // (same fix e128db7 applied to verify-road.cjs).
+    document.querySelector('.park-welcome')?.remove();
+    window.__parkEngine?.start();
+  });
   await sleep(600);
 
   const banner = await page.evaluate(async () => {
