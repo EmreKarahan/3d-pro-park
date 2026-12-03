@@ -235,7 +235,7 @@ async function crashOnce(page, key = 'w') {
       localStorage.setItem('3d-pro-park:selected-vehicle', 'pickup');
       localStorage.setItem('park.language', 'tr');
     });
-    await page.goto(`${BASE}/?level=level_001`, { waitUntil: 'load' });
+    await page.goto(`${BASE}/?level=level_001&debug=colliders`, { waitUntil: 'load' });
     await sleep(4200);
     await page.click('.park-welcome__play'); // real click: welcome -> menu
     await sleep(800);
