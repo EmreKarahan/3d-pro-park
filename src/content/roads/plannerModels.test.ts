@@ -266,6 +266,7 @@ describe('planner vs real collision shapes (B.1 ghost-free + C solvable, clearan
     const failures: string[] = [];
     const boxClearances: Array<{ level: number; clearance: number; maneuvers: number }> = [];
     const gapStats = new Map<string, number[]>();
+    const vehicleStats = new Map<string, number[]>();
 
     for (let i = from - 1; i < to; i += 1) {
       const level = levelWithModels(i);
@@ -282,7 +283,7 @@ describe('planner vs real collision shapes (B.1 ghost-free + C solvable, clearan
       // and the visible gap statistics are collected.
       for (const model of models) {
         const gaps: number[] = [];
-        let vehicleGaps: number[] = [];
+        const vehicleGaps: number[] = [];
         for (const pose of boxPath) {
           const car = playerPoly(model, pose.x, pose.y, pose.a);
           for (const obj of obstaclePolys(level)) {
@@ -294,9 +295,10 @@ describe('planner vs real collision shapes (B.1 ghost-free + C solvable, clearan
           }
           const gap = poseGap(level, model, pose.x, pose.y, pose.a);
           gaps.push(gap.all);
-          vehicleGaps = vehicleGaps.concat(gap.vehicles === Number.POSITIVE_INFINITY ? [] : [gap.vehicles]);
+          if (gap.vehicles !== Number.POSITIVE_INFINITY) vehicleGaps.push(gap.vehicles);
         }
         gapStats.set(model, (gapStats.get(model) ?? []).concat(gaps));
+        vehicleStats.set(model, (vehicleStats.get(model) ?? []).concat(vehicleGaps));
 
         // C: the chamfered planner must ALSO solve the level for this model.
         const path = chamferedPlanPath(level, model);
@@ -314,13 +316,17 @@ describe('planner vs real collision shapes (B.1 ghost-free + C solvable, clearan
       }
     }
 
-    // B.1 report: per-model gap statistics over all path poses.
+    // B.1 report: per-model gap statistics over all path poses (all objects
+    // and vehicle-to-vehicle only).
     const report = models.map((model) => {
       const gaps = gapStats.get(model) ?? [];
-      return (
-        `${model.padEnd(8)} min=${Math.min(...(gaps.length ? gaps : [Infinity])).toFixed(2)} ` +
-        `p5=${percentile(gaps, 5).toFixed(2)} mean=${(gaps.reduce((s, v) => s + v, 0) / Math.max(1, gaps.length)).toFixed(2)}`
-      );
+      const vehicles = vehicleStats.get(model) ?? [];
+      const fmt = (values: number[]): string =>
+        values.length === 0
+          ? 'n/a'
+          : `min=${Math.min(...values).toFixed(2)} p5=${percentile(values, 5).toFixed(2)} ` +
+            `mean=${(values.reduce((s, v) => s + v, 0) / values.length).toFixed(2)}`;
+      return `${model.padEnd(8)} all: ${fmt(gaps)} | vehicles-only: ${fmt(vehicles)}`;
     });
     // eslint-disable-next-line no-console
     console.info(`\n[B.1 planner-path gaps] levels ${from}..${to}\n${report.join('\n')}`);
