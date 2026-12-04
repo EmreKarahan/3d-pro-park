@@ -37,9 +37,9 @@ describe('welcome screen copy', () => {
 
   it('the wordmark itself is a brand name, not translated', () => {
     setLanguage('en');
-    expect(t('welcome.title')).toBe('3D Pro Park');
+    expect(t('welcome.title')).toBe('Master Parking');
     setLanguage('tr');
-    expect(t('welcome.title')).toBe('3D Pro Park');
+    expect(t('welcome.title')).toBe('Master Parking');
     setLanguage('en');
   });
 

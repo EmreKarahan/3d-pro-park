@@ -71,7 +71,7 @@ async function state(page) {
     record('t4 manifest HTTP 200', response.status() === 200, `status=${response.status()}`);
     record(
       't4 manifest fields',
-      manifest.name === '3D Pro Park' &&
+      manifest.name === 'Master Parking' &&
         manifest.short_name &&
         manifest.start_url &&
         manifest.theme_color &&

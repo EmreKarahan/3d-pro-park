@@ -163,8 +163,8 @@ describe('german is registered and selectable', () => {
     expect(t('level.title', { n: 5 })).toBe('Level 5');
     expect(t('hud.level', { n: 3, total: 50 })).toBe('Level 3/50');
     // Brand wordmark is not translated.
-    expect(t('welcome.wordmarkLead')).toBe('3D ');
-    expect(t('welcome.wordmarkAccent')).toBe('Pro');
+    expect(t('welcome.wordmarkLead')).toBe('Master ');
+    expect(t('welcome.wordmarkAccent')).toBe('Parking');
     setLanguage('en');
   });
 
@@ -200,7 +200,7 @@ describe('french is registered and selectable', () => {
     expect(t('controls.gearStopToast')).toBe('Arrête-toi d’abord');
     expect(t('level.title', { n: 5 })).toBe('Niveau 5');
     expect(t('hud.level', { n: 3, total: 50 })).toBe('Niveau 3/50');
-    expect(t('welcome.wordmarkAccent')).toBe('Pro');
+    expect(t('welcome.wordmarkAccent')).toBe('Parking');
     setLanguage('en');
   });
 
@@ -265,7 +265,7 @@ describe('spanish is registered and selectable', () => {
     expect(t('controls.gearStopToast')).toBe('Detente primero');
     expect(t('level.title', { n: 5 })).toBe('Nivel 5');
     expect(t('hud.level', { n: 3, total: 50 })).toBe('Nivel 3/50');
-    expect(t('welcome.wordmarkAccent')).toBe('Pro');
+    expect(t('welcome.wordmarkAccent')).toBe('Parking');
     setLanguage('en');
   });
 

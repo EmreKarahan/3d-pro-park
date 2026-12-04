@@ -1,4 +1,4 @@
-# 3D Pro Park — runtime assets
+# Master Parking — runtime assets
 
 This folder is served as-is by Vite (`public/`), and copied into the Capacitor
 web bundle (`dist/`).

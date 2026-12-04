@@ -19,7 +19,8 @@
     "android:sync": "npm run build && cap sync android",
     "android:open": "cap open android",
     "check:i18n": "node scripts/check-i18n.ts",
-    "icons": "node tools/make-icons.cjs"
+    "icons": "node tools/make-icons.cjs",
+    "icons:app": "node tools/make-app-icon.cjs && capacitor-assets generate --android --assetPath assets/app-icons --iconBackgroundColor '#0b0f14' --iconBackgroundColorDark '#0b0f14' --splashBackgroundColor '#0b0f14' --splashBackgroundColorDark '#0b0f14'"
   },
   "dependencies": {
     "@capacitor/android": "^9.0.0",
@@ -31,6 +32,7 @@
     "three": "0.187.0"
   },
   "devDependencies": {
+    "@capacitor/assets": "^3.0.5",
     "@capacitor/cli": "^9.0.0",
     "@types/node": "^26.6.11",
     "@types/three": "0.187.0",

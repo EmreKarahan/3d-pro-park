@@ -1,4 +1,4 @@
-# Adding a vehicle to 3D Pro Park
+# Adding a vehicle to Master Parking
 
 The garage is data-driven: the game, the garage carousel, the traffic pool and
 the wheel animation all read from **one** list in `src/garage/VehicleRegistry.ts`.

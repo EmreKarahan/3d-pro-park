@@ -69,7 +69,7 @@ const ES_LEVEL_NAMES: readonly string[] = [
 
 export const es: TranslationTree = {
   app: {
-    name: '3D Pro Park',
+    name: 'Master Parking',
     canvasAria: 'Escena de estacionamiento 3D',
   },
   common: {
@@ -98,7 +98,7 @@ export const es: TranslationTree = {
     cameraAriaWithMode: 'Cámara: {mode}. Toca para cambiar.',
   },
   menu: {
-    title: '3D Pro Park',
+    title: 'Master Parking',
     tabs: {
       levels: 'Niveles',
       garage: 'Garaje',
@@ -116,10 +116,10 @@ export const es: TranslationTree = {
   },
   welcome: {
     eyebrow: 'SIMULADOR DE PARKING',
-    title: '3D Pro Park',
-    wordmarkLead: '3D ',
-    wordmarkAccent: 'Pro',
-    wordmarkTail: ' Park',
+    title: 'Master Parking',
+    wordmarkLead: 'Master ',
+    wordmarkAccent: 'Parking',
+    wordmarkTail: ' 3D',
     message: '¡Bienvenido!',
     subtitle: 'Elige un nivel, estaciona el coche y gana estrellas.',
     play: 'Jugar',
@@ -202,7 +202,7 @@ export const es: TranslationTree = {
   },
   orientation: {
     title: 'Gira el dispositivo',
-    text: '3D Pro Park se juega en horizontal. Gira el teléfono de lado y el juego continúa donde lo dejaste.',
+    text: 'Master Parking se juega en horizontal. Gira el teléfono de lado y el juego continúa donde lo dejaste.',
     allowPortrait: 'Jugar en vertical igualmente',
   },
   boot: {

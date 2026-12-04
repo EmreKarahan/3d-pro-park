@@ -8,7 +8,7 @@ import { TR_LEVEL_NAMES, levelNameTree } from './levelNames';
  */
 export const tr: TranslationTree = {
   app: {
-    name: '3D Pro Park',
+    name: 'Master Parking',
     canvasAria: '3D park sahnesi',
   },
   common: {
@@ -37,7 +37,7 @@ export const tr: TranslationTree = {
     cameraAriaWithMode: 'Kamera modu: {mode}. Değiştirmek için dokun.',
   },
   menu: {
-    title: '3D Pro Park',
+    title: 'Master Parking',
     tabs: {
       levels: 'Bölümler',
       garage: 'Garaj',
@@ -55,11 +55,11 @@ export const tr: TranslationTree = {
   },
   welcome: {
     eyebrow: 'PARK SİMÜLATÖRÜ',
-    title: '3D Pro Park',
+    title: 'Master Parking',
     // Brand wordmark: identical in every language.
-    wordmarkLead: '3D ',
-    wordmarkAccent: 'Pro',
-    wordmarkTail: ' Park',
+    wordmarkLead: 'Master ',
+    wordmarkAccent: 'Parking',
+    wordmarkTail: ' 3D',
     message: 'Hoş geldin!',
     subtitle: 'Bölüm seç, aracı park et, yıldız kazan.',
     play: 'Oyuna Gir',
@@ -138,7 +138,7 @@ export const tr: TranslationTree = {
   },
   orientation: {
     title: 'Cihazı yatay çevirin',
-    text: '3D Pro Park yatay oynanır. Telefonu yana çevirdiğinizde oyun kaldığı yerden devam eder.',
+    text: 'Master Parking yatay oynanır. Telefonu yana çevirdiğinizde oyun kaldığı yerden devam eder.',
     allowPortrait: 'Yine de dikey oyna',
   },
   boot: {
