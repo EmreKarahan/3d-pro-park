@@ -302,12 +302,13 @@ export const ASSET_MANIFEST: AssetManifest = Object.freeze<AssetManifest>({
       placeholder: true,
       loop: true,
     },
-    // audio pending — no sound files in the repo yet; the game stays silent.
+    // Recorded car horn: "Car Honk" by DRAGON-STUDIO (Pixabay Content License).
+    // Shared by every vehicle entry (`cars[*].audio.horn`), so all cars honk.
     snd_horn: {
-      path: 'assets/audio/snd_horn.ogg',
-      format: 'ogg',
-      placeholder: true,
-      loop: false,
+      path: 'assets/audio/dragon-studio-car-honk-386166.mp3',
+      format: 'mp3',
+      placeholder: false,
+      loop: true,
     },
   },
 });

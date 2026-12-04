@@ -36,13 +36,18 @@ entry or map, so they are not loaded at runtime.
 | — | `public/assets/models/cars/FREE_TRUCK_01.glb` | model (vehicle) | FREE car asset pack | **REDISTRIBUTION CONDITION: VERIFY BEFORE SHIPPING.** | FREE car asset pack, converted to GLB in Blender | Garage phase only. 321 KB. |
 | — | `public/assets/models/cars/SUV_4DOOR_01.glb` | model (vehicle) | FREE car asset pack | **REDISTRIBUTION CONDITION: VERIFY BEFORE SHIPPING.** | FREE car asset pack, converted to GLB in Blender | Garage phase only. 458 KB. |
 
+## Shipped audio (MVP)
+
+| ID | File / path | Type | Author | License | Source / link | Notes |
+| -- | ----------- | ---- | ------ | ------- | ------------- | ----- |
+| `snd_horn` | `public/assets/audio/dragon-studio-car-honk-386166.mp3` | audio (horn) | DRAGON-STUDIO | **Pixabay Content License** (free for commercial/personal use; attribution optional) | <https://pixabay.com/sound-effects/film-special-effects-car-honk-386166/> | Shared by every vehicle, ~1 s, MP3 35 KB. |
+
 ### Not shipped yet (placeholders stay `true` in the manifest)
 
 | ID | Expected path | Type | Status |
 | -- | ------------- | ---- | ------ |
 | `tex_ground_asphalt` | `public/assets/textures/ground/asphalt_512.jpg` | texture | Missing — solid color + grid fallback. |
 | `snd_engine_hero` | `public/assets/audio/snd_engine_hero.ogg` | audio (loop) | audio pending — game runs silently. |
-| `snd_horn` | `public/assets/audio/snd_horn.ogg` | audio | audio pending — game runs silently. |
 
 ---
 
