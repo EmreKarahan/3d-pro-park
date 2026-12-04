@@ -26,8 +26,8 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 
-# Capacitor (generated native projects, added in a later phase)
-android/
+# Capacitor native projects. The Android project is committed so the APK is
+# reproducible from a clean clone; iOS is not generated yet.
 ios/
 
 # Test / coverage

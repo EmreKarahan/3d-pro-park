@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Master Parking</string>
+    <string name="title_activity_main">Master Parking</string>
+    <string name="package_name">com.emre.parkmaster</string>
+    <string name="custom_url_scheme">com.emre.parkmaster</string>
+</resources>
