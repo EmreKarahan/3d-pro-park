@@ -38,3 +38,7 @@ tools/shots/
 
 # Unprocessed / working asset drops (never committed)
 assetsofgame/
+
+# Built APK/AAB bundles (delivered out-of-band; rebuild with npm run android:apk)
+release/*.apk
+release/*.aab

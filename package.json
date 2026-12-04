@@ -17,6 +17,7 @@
     "verify:responsive": "node tools/responsive.cjs",
     "verify:horn": "node tools/horn.cjs",
     "android:sync": "npm run build && cap sync android",
+    "android:apk": "npm run android:sync && cd android && gradlew.bat assembleDebug",
     "android:open": "cap open android",
     "check:i18n": "node scripts/check-i18n.ts",
     "icons": "node tools/make-icons.cjs",
