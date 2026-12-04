@@ -682,6 +682,8 @@ async function boot(): Promise<void> {
   (globalThis as { __parkOrientation?: OrientationGate }).__parkOrientation = orientationGate;
   (globalThis as { __parkProgress?: LocalProgressService }).__parkProgress = progress;
   (globalThis as { __parkAudio?: AudioSystem }).__parkAudio = audioSystem;
+  (globalThis as { __parkVehicleRegistry?: typeof vehicleRegistry }).__parkVehicleRegistry =
+    vehicleRegistry;
 }
 
 void boot();
