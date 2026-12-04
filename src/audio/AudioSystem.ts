@@ -27,7 +27,7 @@ export interface AudioSettings {
 const DEFAULT_AUDIO: AudioSettings = { muted: false, masterVolume: 0.8, sfxVolume: 0.8 };
 
 /** Minimum audible horn length for a very quick tap. */
-const HORN_MIN_MS = 120;
+const HORN_MIN_MS = 200;
 /** Horn fade-out time (requirement: ~40 ms). */
 const HORN_RELEASE = 0.04;
 /** Manifest id shared by every car's horn. */
@@ -36,6 +36,8 @@ const HORN_SAMPLE_ID = 'snd_horn';
 const HORN_SAMPLE_GAIN = 0.9;
 /** Tiny fade-in that removes the sample's first-click pop without adding lag. */
 const HORN_SAMPLE_ATTACK = 0.008;
+/** How long to wait for a suspended context before trying the media element. */
+const HORN_RESUME_TIMEOUT_MS = 250;
 
 type AudioContextCtor = typeof AudioContext;
 
@@ -81,6 +83,13 @@ export class AudioSystem {
   private hornSampleStopTimer: number | null = null;
   private hornSamplePlayCount = 0;
 
+  // media-element fallback: some WebViews/in-app browsers refuse to start an
+  // AudioContext but still allow <audio> playback after a gesture.
+  private fallbackAudio: HTMLAudioElement | null = null;
+  private mediaStartedAt = 0;
+  private mediaStopTimer: number | null = null;
+  private hornPressToken = 0;
+
   // brake loop
   private brakeSource: AudioBufferSourceNode | null = null;
   private brakeGain: GainNode | null = null;
@@ -109,20 +118,28 @@ export class AudioSystem {
     sampleLoadFailed: boolean;
     samplePlaying: boolean;
     synthPlaying: boolean;
+    mediaPlaying: boolean;
+    contextState: AudioContextState | null;
     samplePlayCount: number;
-    kind: 'sample' | 'synth' | null;
+    kind: 'sample' | 'synth' | 'media' | null;
   } {
+    const mediaPlaying = this.fallbackAudio !== null && !this.fallbackAudio.paused;
+    const synthPlaying = this.hornGain !== null && this.hornNodes.length > 0;
     return {
       sampleLoaded: this.hornBuffer !== null,
       sampleLoadFailed: this.hornLoadFailed,
       samplePlaying: this.hornSampleSource !== null,
-      synthPlaying: this.hornGain !== null && this.hornNodes.length > 0,
+      synthPlaying,
+      mediaPlaying,
+      contextState: this.context?.state ?? null,
       samplePlayCount: this.hornSamplePlayCount,
       kind: this.hornSampleSource
         ? 'sample'
-        : this.hornGain !== null && this.hornNodes.length > 0
+        : synthPlaying
           ? 'synth'
-          : null,
+          : mediaPlaying
+            ? 'media'
+            : null,
     };
   }
 
@@ -146,6 +163,7 @@ export class AudioSystem {
       this.stopBrakeSqueal(true);
       this.stopHorn(true);
     }
+    if (this.fallbackAudio) this.fallbackAudio.volume = this.hornVolume();
   }
 
   /**
@@ -186,38 +204,54 @@ export class AudioSystem {
 
   /** Starts (or restarts) the horn; call on press. */
   startHorn(): void {
+    if (this.settings.muted) return;
+    this.cancelHornTimers();
+
     const context = this.ensureContext();
-    if (!context || this.settings.muted) return;
-
-    if (this.hornStopTimer !== null) {
-      window.clearTimeout(this.hornStopTimer);
-      this.hornStopTimer = null;
-    }
-    if (this.hornSampleStopTimer !== null) {
-      window.clearTimeout(this.hornSampleStopTimer);
-      this.hornSampleStopTimer = null;
-    }
-
-    // Never wait on the network to make a sound: use the decoded sample when
-    // it is ready, otherwise start the synth voice immediately and keep loading.
-    if (this.hornBuffer) {
-      this.playHornSample(context, this.hornBuffer);
+    if (!context) {
+      // No Web Audio at all: the media element is the only way to be heard.
+      this.startMediaHorn();
       return;
     }
-    void this.loadHornSample(context);
 
-    if (this.hornGain && this.hornNodes.length > 0) {
-      // Synth already sounding: just restore the envelope.
-      this.hornGain.gain.cancelScheduledValues(context.currentTime);
-      this.hornGain.gain.setTargetAtTime(0.55, context.currentTime, 0.01);
+    if (context.state === 'running') {
+      this.hornPressToken += 1;
+      this.playHornNow(context);
       return;
     }
-    this.buildHorn(context);
+
+    // Suspended/interrupted (iOS call, tab switch, strict WebView): resume and
+    // play as soon as it runs. If it does not resume quickly, fall back to the
+    // media element so the press is never silent.
+    const token = ++this.hornPressToken;
+    let settled = false;
+    const fallback = (): void => {
+      if (settled || token !== this.hornPressToken) return;
+      settled = true;
+      if (!this.startMediaHorn()) this.playHornNow(context);
+    };
+    const timeout = window.setTimeout(fallback, HORN_RESUME_TIMEOUT_MS);
+    context
+      .resume()
+      .then(() => {
+        if (settled || token !== this.hornPressToken) return;
+        settled = true;
+        window.clearTimeout(timeout);
+        if (context.state === 'running') this.playHornNow(context);
+        else this.startMediaHorn();
+      })
+      .catch(() => {
+        if (settled || token !== this.hornPressToken) return;
+        settled = true;
+        window.clearTimeout(timeout);
+        this.startMediaHorn();
+      });
   }
 
   /** Releases the horn (short fade; very quick taps still beep). */
   stopHorn(immediate = false): void {
     this.stopHornSample(immediate);
+    this.stopMediaHorn(immediate);
     const context = this.context;
     if (!context) return;
     const elapsed = performance.now() - this.hornStartedAt;
@@ -235,9 +269,14 @@ export class AudioSystem {
     }, wait);
   }
 
-  /** True while any horn voice (sample or synth) is alive. */
+  /** True while any horn voice (sample, synth or media) is alive. */
   get isHornSounding(): boolean {
-    return this.hornSampleSource !== null || (this.hornGain !== null && this.hornNodes.length > 0);
+    const media = this.fallbackAudio !== null && !this.fallbackAudio.paused;
+    return (
+      this.hornSampleSource !== null ||
+      media ||
+      (this.hornGain !== null && this.hornNodes.length > 0)
+    );
   }
 
   /**
@@ -352,6 +391,16 @@ export class AudioSystem {
     this.hornBuffer = null;
     this.hornLoadPromise = null;
     this.hornLoadFailed = false;
+    this.hornPressToken += 1;
+    if (this.fallbackAudio) {
+      try {
+        this.fallbackAudio.pause();
+        this.fallbackAudio.currentTime = 0;
+      } catch {
+        /* element already torn down */
+      }
+      this.fallbackAudio = null;
+    }
     if (context && context.state !== 'closed') {
       try {
         await context.close();
@@ -362,6 +411,114 @@ export class AudioSystem {
   }
 
   // --- internals -----------------------------------------------------------
+
+  /** Cancels pending release timers so a re-press restarts cleanly. */
+  private cancelHornTimers(): void {
+    if (this.hornStopTimer !== null) {
+      window.clearTimeout(this.hornStopTimer);
+      this.hornStopTimer = null;
+    }
+    if (this.hornSampleStopTimer !== null) {
+      window.clearTimeout(this.hornSampleStopTimer);
+      this.hornSampleStopTimer = null;
+    }
+    if (this.mediaStopTimer !== null) {
+      window.clearTimeout(this.mediaStopTimer);
+      this.mediaStopTimer = null;
+    }
+  }
+
+  /** Picks the best available Web Audio voice for a running context. */
+  private playHornNow(context: AudioContext): void {
+    // Never wait on the network to make a sound: use the decoded sample when
+    // it is ready, otherwise start the synth voice immediately and keep loading.
+    if (this.hornBuffer) {
+      this.playHornSample(context, this.hornBuffer);
+      return;
+    }
+    if (!this.hornLoadFailed) void this.loadHornSample(context);
+
+    if (this.hornGain && this.hornNodes.length > 0) {
+      // Synth already sounding: just restore the envelope.
+      this.hornGain.gain.cancelScheduledValues(context.currentTime);
+      this.hornGain.gain.setTargetAtTime(0.55, context.currentTime, 0.01);
+      return;
+    }
+    this.buildHorn(context);
+  }
+
+  /** Lazily creates the <audio> fallback (same manifest entry). */
+  private ensureFallbackAudio(): HTMLAudioElement | null {
+    if (this.fallbackAudio) return this.fallbackAudio;
+    const scope = globalThis as { Audio?: typeof Audio };
+    if (!scope.Audio || typeof document === 'undefined') return null;
+    const entry = getAudioAsset(HORN_SAMPLE_ID);
+    if (!entry || entry.placeholder) return null;
+    try {
+      const element = new scope.Audio(new URL(entry.path, document.baseURI).href);
+      element.preload = 'auto';
+      element.loop = entry.loop;
+      element.setAttribute('playsinline', '');
+      element.volume = this.hornVolume();
+      this.fallbackAudio = element;
+      return element;
+    } catch (error) {
+      console.warn('[audio] horn media fallback could not be created', error);
+      return null;
+    }
+  }
+
+  /** 0..1 output for the media element, matching the Web Audio chain. */
+  private hornVolume(): number {
+    if (this.settings.muted) return 0;
+    return Math.min(1, Math.max(0, this.settings.masterVolume * this.settings.sfxVolume));
+  }
+
+  private startMediaHorn(): boolean {
+    const element = this.ensureFallbackAudio();
+    if (!element) return false;
+    try {
+      element.volume = this.hornVolume();
+      element.muted = this.settings.muted;
+      element.currentTime = 0;
+      this.mediaStartedAt = performance.now();
+      const playing = element.play();
+      if (playing && typeof playing.catch === 'function') {
+        playing.catch((error: unknown) => {
+          console.debug('[audio] horn media fallback blocked', error);
+        });
+      }
+      return true;
+    } catch (error) {
+      console.debug('[audio] horn media fallback failed', error);
+      return false;
+    }
+  }
+
+  private stopMediaHorn(immediate: boolean): void {
+    const element = this.fallbackAudio;
+    if (!element || element.paused) return;
+    if (this.mediaStopTimer !== null) {
+      window.clearTimeout(this.mediaStopTimer);
+      this.mediaStopTimer = null;
+    }
+    const elapsed = performance.now() - this.mediaStartedAt;
+    const wait = immediate ? 0 : Math.max(0, HORN_MIN_MS - elapsed);
+    const pause = (): void => {
+      this.mediaStopTimer = null;
+      try {
+        element.pause();
+        element.currentTime = 0;
+      } catch {
+        /* element already torn down */
+      }
+    };
+    if (wait === 0) {
+      pause();
+      return;
+    }
+    this.mediaStopTimer = window.setTimeout(pause, wait);
+  }
 
   /**
    * Fetches + decodes the recorded horn once. A missing/undecodable file is

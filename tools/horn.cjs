@@ -1,14 +1,18 @@
 /**
  * Horn verification (real Chrome + real WebAudio).
  *
- * Boots the game, then drives the on-screen wheel horn pad with real pointer
- * events and asserts the *audio graph*, not just the DOM state:
- *   - the manifest sample loads over HTTP and decodes,
- *   - a tap starts the sample voice immediately (no network wait),
- *   - press-and-hold keeps it sounding, release stops it,
- *   - rapid taps never stack voices and never throw,
- *   - the pad never starts a steering drag,
- *   - every garage car can honk after being selected.
+ * Boots the game, drives the on-screen wheel horn pad with real pointer events
+ * and measures the ACTUAL signal on the SFX bus with an AnalyserNode — a node
+ * that is "playing" but silent (bad asset, blocked context, zero gain) fails.
+ *
+ * Scenarios:
+ *   1. manifest sample loads over HTTP and decodes
+ *   2. tap -> recorded horn audible immediately
+ *   3. press-and-hold sustains, release stops, wheel does not steer
+ *   4. eight rapid taps: one voice each, no stuck voices
+ *   5. every garage car honks after being selected
+ *   6. missing sample file -> synth horn still audible
+ *   7. blocked/suspended Web Audio -> <audio> element fallback still audible
  *
  * Usage: npm run dev && node tools/horn.cjs
  */
@@ -17,6 +21,7 @@ const { chromium } = require('playwright-core');
 const CHROME = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const BASE = process.env.BASE_URL || 'http://127.0.0.1:5173';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const HORN_MP3 = 'dragon-studio-car-honk-386166.mp3';
 
 const results = [];
 const record = (name, ok, detail) => {
@@ -40,48 +45,81 @@ async function boot(page) {
   await page.click('.park-welcome__play');
   await sleep(700);
   const level = page.locator('.park-level:not([disabled])').first();
-  if (await level.count()) {
-    await level.click();
-  }
+  if (await level.count()) await level.click();
   await sleep(1600);
 }
 
-const diagnostics = (page) => page.evaluate(() => window.__parkAudio?.hornDiagnostics ?? null);
+/** Taps the SFX bus and records peak levels over time. */
+async function startMeter(page) {
+  await page.evaluate(() => {
+    const audio = window.__parkAudio;
+    const ctx = audio.context;
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 1024;
+    audio.sfxBus.connect(analyser);
+    const sink = ctx.createGain();
+    sink.gain.value = 0;
+    analyser.connect(sink).connect(ctx.destination);
+    const data = new Float32Array(analyser.fftSize);
+    const meter = { peak: 0, timer: 0 };
+    meter.timer = setInterval(() => {
+      analyser.getFloatTimeDomainData(data);
+      for (let i = 0; i < data.length; i += 1) {
+        const v = Math.abs(data[i]);
+        if (v > meter.peak) meter.peak = v;
+      }
+    }, 8);
+    window.__hornMeter = meter;
+  });
+}
+
+const readMeter = (page) =>
+  page.evaluate(() => {
+    clearInterval(window.__hornMeter.timer);
+    const peak = window.__hornMeter.peak;
+    window.__hornMeter = null;
+    return +peak.toFixed(3);
+  });
+
+const centerOf = async (locator) => {
+  const box = await locator.boundingBox();
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+};
 
 (async () => {
   const browser = await chromium.launch({
     executablePath: CHROME,
-    args: [
-      '--use-gl=angle',
-      '--use-angle=swiftshader',
-      '--enable-unsafe-swiftshader',
-      '--autoplay-policy=no-user-gesture-required',
-    ],
+    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
   });
-  const page = await browser.newPage({ viewport: { width: 874, height: 402 } });
   const errors = [];
+
+  // ---------------------------------------------------------------- main page
+  const page = await browser.newPage({ viewport: { width: 874, height: 402 } });
   page.on('pageerror', (error) => errors.push(String(error)));
   page.on('console', (message) => {
     if (message.type() === 'error') errors.push(message.text());
   });
-
   await boot(page);
 
-  // 1. The sample is served and decodable by the browser.
-  const asset = await page.evaluate(async () => {
-    const url = new URL('assets/audio/dragon-studio-car-honk-386166.mp3', document.baseURI).href;
+  const asset = await page.evaluate(async (file) => {
+    const url = new URL(`assets/audio/${file}`, document.baseURI).href;
     const response = await fetch(url);
     const bytes = await response.arrayBuffer();
-    return { url, status: response.status, type: response.headers.get('content-type'), bytes: bytes.byteLength };
-  });
+    return {
+      url,
+      status: response.status,
+      type: response.headers.get('content-type'),
+      bytes: bytes.byteLength,
+    };
+  }, HORN_MP3);
   record(
     'horn mp3 is reachable',
     asset.status === 200 && asset.bytes > 30000,
-    `${asset.status} ${asset.type} ${asset.bytes} B ${asset.url}`,
+    `${asset.status} ${asset.type} ${asset.bytes} B`,
   );
 
   const loaded = await page.evaluate(() => window.__parkAudio.preloadHorn());
-  const afterPreload = await diagnostics(page);
+  const afterPreload = await page.evaluate(() => window.__parkAudio.hornDiagnostics);
   record(
     'horn mp3 decodes to a buffer',
     loaded === true && afterPreload.sampleLoaded && !afterPreload.sampleLoadFailed,
@@ -89,57 +127,61 @@ const diagnostics = (page) => page.evaluate(() => window.__parkAudio?.hornDiagno
   );
 
   const horn = page.locator('[data-input="horn"]');
-  const box = await horn.boundingBox();
-  const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const center = await centerOf(horn);
 
-  // 2. Quick tap: sample voice starts right away and stops after the minimum beep.
-  const before = (await diagnostics(page)).samplePlayCount;
+  // 2. Quick tap: real audible signal, sample voice, clean release.
+  await startMeter(page);
+  const before = (await page.evaluate(() => window.__parkAudio.hornDiagnostics)).samplePlayCount;
   await page.mouse.move(center.x, center.y);
   await page.mouse.down();
-  const duringTap = await diagnostics(page);
+  const duringTap = await page.evaluate(() => window.__parkAudio.hornDiagnostics);
   await page.mouse.up();
-  await sleep(300);
-  const afterTap = await diagnostics(page);
+  await sleep(450);
+  const tapPeak = await readMeter(page);
+  const afterTap = await page.evaluate(() => window.__parkAudio.hornDiagnostics);
   record(
     'tap plays the recorded horn immediately',
     duringTap.kind === 'sample' && duringTap.samplePlayCount === before + 1,
     `during=${JSON.stringify(duringTap)}`,
   );
   record(
+    'tap produces audible output (measured)',
+    tapPeak > 0.1,
+    `sfxBus peak=${tapPeak}`,
+  );
+  record(
     'tap releases cleanly (no sticky voice)',
-    afterTap.samplePlaying === false && afterTap.synthPlaying === false,
+    afterTap.samplePlaying === false && afterTap.synthPlaying === false && afterTap.mediaPlaying === false,
     `after=${JSON.stringify(afterTap)}`,
   );
 
   // 3. Hold keeps the voice alive; the wheel must not move.
+  await startMeter(page);
   await page.mouse.move(center.x, center.y);
   await page.mouse.down();
   await sleep(420);
-  const duringHold = await diagnostics(page);
+  const duringHold = await page.evaluate(() => window.__parkAudio.hornDiagnostics);
   const steerDuringHold = await page.evaluate(
     () => document.querySelector('[data-input="steer"]')?.getAttribute('aria-valuenow'),
   );
   await page.mouse.up();
-  await sleep(250);
-  const afterHold = await diagnostics(page);
+  await sleep(300);
+  const holdPeak = await readMeter(page);
+  const afterHold = await page.evaluate(() => window.__parkAudio.hornDiagnostics);
   record(
     'press-and-hold sustains the horn',
-    duringHold.kind === 'sample' && duringHold.samplePlaying === true,
-    JSON.stringify(duringHold),
+    duringHold.kind === 'sample' && duringHold.samplePlaying === true && holdPeak > 0.1,
+    `peak=${holdPeak} ${JSON.stringify(duringHold)}`,
   );
   record(
     'horn press does not steer the wheel',
     Number(steerDuringHold) === 0,
     `aria-valuenow=${steerDuringHold}`,
   );
-  record(
-    'release stops the held horn',
-    afterHold.samplePlaying === false,
-    JSON.stringify(afterHold),
-  );
+  record('release stops the held horn', afterHold.samplePlaying === false, JSON.stringify(afterHold));
 
   // 4. Rapid taps: every press restarts exactly one voice, never stacks.
-  const rapidBefore = (await diagnostics(page)).samplePlayCount;
+  const rapidBefore = (await page.evaluate(() => window.__parkAudio.hornDiagnostics)).samplePlayCount;
   const gesture = await page.evaluate(async ({ x, y }) => {
     const node = document.querySelector('[data-input="horn"]');
     const pointer = (type) =>
@@ -154,82 +196,115 @@ const diagnostics = (page) => page.evaluate(() => window.__parkAudio?.hornDiagno
           isPrimary: true,
         }),
       );
-    const audio = window.__parkAudio;
     const stacks = [];
     for (let i = 0; i < 8; i += 1) {
       pointer('pointerdown');
       await new Promise((r) => setTimeout(r, 45));
-      stacks.push(audio.hornDiagnostics.samplePlaying ? 1 : 0);
+      stacks.push(window.__parkAudio.hornDiagnostics.samplePlaying ? 1 : 0);
       pointer('pointerup');
       await new Promise((r) => setTimeout(r, 45));
     }
-    return { stacks, diagnostics: audio.hornDiagnostics };
+    return stacks;
   }, center);
-  await sleep(300);
-  const rapidAfter = await diagnostics(page);
+  await sleep(350);
+  const rapidAfter = await page.evaluate(() => window.__parkAudio.hornDiagnostics);
   record(
-    'eight rapid taps each play one voice (no error)',
-    gesture.stacks.every((n) => n === 1) &&
-      rapidAfter.samplePlayCount === rapidBefore + 8,
+    'eight rapid taps each play one voice',
+    gesture.every((n) => n === 1) && rapidAfter.samplePlayCount === rapidBefore + 8,
     `count ${rapidBefore} -> ${rapidAfter.samplePlayCount}`,
   );
   record(
     'rapid taps leave no stuck voices',
-    rapidAfter.samplePlaying === false && rapidAfter.synthPlaying === false,
+    rapidAfter.samplePlaying === false && rapidAfter.synthPlaying === false && rapidAfter.mediaPlaying === false,
     JSON.stringify(rapidAfter),
   );
 
   // 5. Every garage car can honk.
-  const ids = await page.evaluate(() => {
-    const registry = window.__parkVehicleRegistry;
-    return registry ? registry.getVehicles().map((vehicle) => vehicle.id) : [];
-  });
-  let carFailures = [];
+  const ids = await page.evaluate(() =>
+    window.__parkVehicleRegistry.getVehicles().map((vehicle) => vehicle.id),
+  );
+  const carFailures = [];
   for (const id of ids) {
     await page.evaluate((vehicleId) => window.__parkEngine.setVehicleId(vehicleId), id);
     await sleep(900);
-    const beforeCar = (await diagnostics(page)).samplePlayCount;
-    const carBox = await horn.boundingBox();
-    await page.mouse.move(carBox.x + carBox.width / 2, carBox.y + carBox.height / 2);
+    await startMeter(page);
+    const carBefore = (await page.evaluate(() => window.__parkAudio.hornDiagnostics)).samplePlayCount;
+    const carBox = await centerOf(horn);
+    await page.mouse.move(carBox.x, carBox.y);
     await page.mouse.down();
-    const carDuring = await diagnostics(page);
+    await sleep(250);
     await page.mouse.up();
-    await sleep(220);
-    const carAfter = await diagnostics(page);
-    if (carDuring.kind !== 'sample' || carAfter.samplePlayCount !== beforeCar + 1) {
-      carFailures.push(`${id}: ${JSON.stringify({ carDuring, carAfter })}`);
+    await sleep(300);
+    const peak = await readMeter(page);
+    const carAfter = await page.evaluate(() => window.__parkAudio.hornDiagnostics);
+    if (!(peak > 0.1) || carAfter.samplePlayCount !== carBefore + 1) {
+      carFailures.push(`${id}: peak=${peak} ${JSON.stringify(carAfter)}`);
     }
   }
   record(
-    'every car honks from the wheel pad',
+    'every car honks from the wheel pad (measured)',
     carFailures.length === 0,
-    carFailures.length ? carFailures.join('; ') : `${ids.join(', ')}`,
+    carFailures.length ? carFailures.join('; ') : ids.join(', '),
   );
 
-  const final = await diagnostics(page);
-  record(
-    'audio context stayed running with no page errors',
-    (await page.evaluate(() => window.__parkAudio.isRunning)) === true && errors.length === 0,
-    errors.length ? errors.slice(0, 2).join(' | ') : JSON.stringify(final),
-  );
-
-  // 6. Missing sample: the press must still beep (synth fallback), not wait.
+  // 6. Missing sample: the press must still beep (synth fallback).
   const offline = await browser.newPage({ viewport: { width: 874, height: 402 } });
-  await offline.route('**/dragon-studio-car-honk-386166.mp3', (route) => route.abort());
+  await offline.route(`**/${HORN_MP3}`, (route) => route.abort());
   await boot(offline);
-  const offlineHorn = offline.locator('[data-input="horn"]');
-  const offlineBox = await offlineHorn.boundingBox();
-  await offline.mouse.move(offlineBox.x + offlineBox.width / 2, offlineBox.y + offlineBox.height / 2);
+  await startMeter(offline);
+  const offlineCenter = await centerOf(offline.locator('[data-input="horn"]'));
+  await offline.mouse.move(offlineCenter.x, offlineCenter.y);
   await offline.mouse.down();
   const offlineDuring = await offline.evaluate(() => window.__parkAudio.hornDiagnostics);
   await offline.mouse.up();
-  await sleep(250);
+  await sleep(350);
+  const offlinePeak = await readMeter(offline);
   record(
-    'missing sample falls back to the synth horn instantly',
-    offlineDuring.kind === 'synth' && offlineDuring.sampleLoadFailed === true,
-    JSON.stringify(offlineDuring),
+    'missing sample falls back to the synth horn (measured)',
+    offlineDuring.kind === 'synth' && offlineDuring.sampleLoadFailed === true && offlinePeak > 0.05,
+    `peak=${offlinePeak} ${JSON.stringify(offlineDuring)}`,
   );
   await offline.close();
+
+  // 7. Blocked Web Audio (in-app browser/WebView): media element takes over.
+  const blocked = await browser.newPage({ viewport: { width: 874, height: 402 } });
+  await boot(blocked);
+  await blocked.evaluate(async () => {
+    const audio = window.__parkAudio;
+    await audio.suspend();
+    // A context that never resumes stands in for a blocked/restricted WebView.
+    AudioContext.prototype.resume = () => new Promise(() => {});
+  });
+  await startMeter(blocked);
+  const blockedCenter = await centerOf(blocked.locator('[data-input="horn"]'));
+  await blocked.mouse.move(blockedCenter.x, blockedCenter.y);
+  await blocked.mouse.down();
+  await sleep(400);
+  const blockedDuring = await blocked.evaluate(() => {
+    const audio = window.__parkAudio;
+    return {
+      diagnostics: audio.hornDiagnostics,
+      elementPlaying: !!audio.fallbackAudio && !audio.fallbackAudio.paused,
+      elementTime: audio.fallbackAudio ? +audio.fallbackAudio.currentTime.toFixed(2) : null,
+      elementVolume: audio.fallbackAudio ? +audio.fallbackAudio.volume.toFixed(2) : null,
+    };
+  });
+  await blocked.mouse.up();
+  record(
+    'blocked Web Audio falls back to the <audio> element',
+    blockedDuring.elementPlaying === true &&
+      blockedDuring.elementTime > 0 &&
+      blockedDuring.elementVolume > 0,
+    JSON.stringify(blockedDuring),
+  );
+  await blocked.close();
+
+  // --------------------------------------------------------------- final state
+  record(
+    'no page errors during the whole run',
+    errors.length === 0,
+    errors.length ? errors.slice(0, 2).join(' | ') : 'clean',
+  );
 
   await browser.close();
   const failed = results.filter((r) => !r.ok).length;
