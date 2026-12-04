@@ -780,8 +780,11 @@ interface WheelRig {
 
 /** Steering smoothing per fixed step (requirement: 0.3). */
 export const STEER_LERP = 0.3;
-/** Visual steering gain: 0.62 rad physics lock -> ~0.68 rad on the wheels. */
-export const STEER_GAIN = 1.1;
+/**
+ * Visual steering gain. 1 = the front tyres show exactly the physics angle, so
+ * the on-screen wheel (1.5 turns lock-to-lock) and the tyres stay proportional.
+ */
+export const STEER_GAIN = 1;
 /**
  * Narrow the tyre by 4% along its axle so a fully steered wheel stays inside
  * its arch instead of clipping through the fender.

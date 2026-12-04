@@ -28,6 +28,7 @@ nerede?" sorusunu tek yerden yanıtlamak.
 | Bölüm verisi | `src/content/street/levelsData.ts` | `LEVELS`, `TIERS`, `frame`, `pcar`, `perpSlot`, `carRow` |
 | Bölüm adaptörü (kopya + yardımcılar) | `src/content/roads/levels.ts` | `roadLevelAt`, `RoadLevel` |
 | Vites kuralları (D↔R için durma şartı) | `src/input/gearRules.ts` | `GEAR_SWAP_SPEED_LIMIT`, `requestGear()` |
+| Direksiyon (1.5 tur, dokunmatik dondurme) | `src/input/steeringModel.ts`, `src/input/TouchInputAdapter.ts` | `WHEEL_HALF_LOCK_DEG`, `rotateWheelBy()`, `decayWheelDeg()` |
 | Hata ayıklama | `src/core/GameEngine.ts`, `src/gameplay/RoadGameplay.ts` | `?debug=1`, `?debug=colliders`, `__roadDebug`, `console.info('[road] …')` |
 
 ---

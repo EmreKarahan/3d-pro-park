@@ -88,20 +88,38 @@ describe('wheel rig — steering', () => {
 
     settle(controller, STEER_MAX);
     for (const pivot of rig.frontPivots) {
-      // Right = negative Y rotation, at the full physics lock (times the gain).
-      expect(pivot.rotation.y).toBeCloseTo(-STEER_MAX * STEER_GAIN, 3);
-      expect(Math.abs(pivot.rotation.y)).toBeGreaterThan(STEER_MAX);
+      // Right = negative Y rotation, at the full physics lock.
+      expect(pivot.rotation.y).toBeCloseTo(-STEER_MAX, 3);
+      // The tyres never show more lock than the physics allows.
+      expect(Math.abs(pivot.rotation.y)).toBeLessThanOrEqual(STEER_MAX + 1e-6);
     }
 
     settle(controller, -STEER_MAX);
     for (const pivot of rig.frontPivots) {
-      expect(pivot.rotation.y).toBeCloseTo(STEER_MAX * STEER_GAIN, 3);
+      expect(pivot.rotation.y).toBeCloseTo(STEER_MAX, 3);
     }
 
     settle(controller, 0);
     for (const pivot of rig.frontPivots) {
       expect(Math.abs(pivot.rotation.y)).toBeLessThan(0.01);
     }
+  });
+
+  it('turns the tyres proportionally to the steering input', () => {
+    const { rig, controller } = makeRig();
+    const yawAt = (steer: number): number => {
+      settle(controller, steer);
+      return rig.frontPivots[0]!.rotation.y;
+    };
+
+    const full = Math.abs(yawAt(STEER_MAX));
+    const half = Math.abs(yawAt(STEER_MAX / 2));
+    const quarter = Math.abs(yawAt(STEER_MAX / 4));
+
+    // Half the steer = half the tyre angle: the wheel and tyres are geared 1:1.
+    expect(half / full).toBeCloseTo(0.5, 3);
+    expect(quarter / full).toBeCloseTo(0.25, 3);
+    expect(STEER_GAIN).toBe(1);
   });
 
   it('never yaws the rear wheels', () => {

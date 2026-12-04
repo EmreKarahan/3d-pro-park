@@ -3,6 +3,19 @@ import { clampNumber } from './types';
 import { gearStore } from './gearStore';
 import { requestGear as requestGearRule } from './gearRules';
 import { onLanguageChange, t } from '../i18n';
+import {
+  TOUCH_MIN_ROTARY_RADIUS,
+  WHEEL_CENTER_DETENT_DEG,
+  WHEEL_HALF_LOCK_DEG,
+  applyCenterDetent,
+  clampWheelDeg,
+  decayWheelDeg,
+  normalizeAngleDelta,
+  pointerAngleDeg,
+  pointerRadius,
+  rotateWheelBy,
+  wheelDegToSteer,
+} from './steeringModel';
 
 const STYLE_ID = 'park-input-styles';
 
@@ -90,7 +103,9 @@ const INPUT_STYLES = `
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  transition: transform 60ms linear;
+  /* Rotation is driven per frame (drag or auto-centre); a CSS transition would
+     add lag and fight the centring animation. */
+  will-change: transform;
 }
 .park-input-wheel__rim {
   position: absolute;
@@ -255,7 +270,7 @@ export interface TouchInputAdapterOptions {
   createDom?: boolean;
   /** Horizontal drag distance (px) that equals full steering lock. */
   steerRangePx?: number;
-  /** Normalized steering deadzone, 0..1. */
+  /** Normalized steering deadzone, 0..1 (center detent). */
   deadzone?: number;
   /** Initial gear. */
   gear?: GearPosition;
@@ -274,19 +289,21 @@ function injectStyles(): void {
 }
 
 /**
- * On-screen driving controls: hold pedals, drag-to-steer zone, gear selector
- * and horn. Built with Pointer Events so mouse, touch and pen all work, and
- * guarded by `touch-action: none` + safe-area padding for notched phones.
+ * On-screen driving controls: hold pedals, a turnable steering wheel, gear
+ * selector and horn. Built with Pointer Events so mouse, touch and pen all work,
+ * and guarded by `touch-action: none` + safe-area padding for notched phones.
  *
- * Pointer capture is used on the steering zone so a finger that slides off the
- * zone keeps controlling the wheel until release.
+ * The wheel is dragged by ROTATION (grab the rim and turn it), which is how a
+ * real wheel is used and needs far less thumb travel than a sideways swipe.
+ * Pointer capture keeps the turn alive when the finger leaves the wheel, and
+ * releasing lets the wheel self-centre smoothly.
  */
 export class TouchInputAdapter implements InputAdapter {
   readonly id = 'touch';
 
   private readonly container: HTMLElement | null;
   private readonly steerRangePx: number;
-  private readonly deadzone: number;
+  private readonly centerDetentDeg: number;
   private readonly ownedNodes: HTMLElement[] = [];
   private readonly bindings: Array<{ target: EventTarget; type: string; handler: EventListener }> = [];
 
@@ -300,8 +317,18 @@ export class TouchInputAdapter implements InputAdapter {
   /** Enter/Space activation is tracked separately from pointers. */
   private holdKeys: Record<HoldAction, boolean> = { gas: false, brake: false, horn: false };
   private steerValue = 0;
+  /** Wheel rotation in CSS degrees: +270 = full right, -270 = full left. */
+  private wheelDeg = 0;
   private steerPointerId: number | null = null;
-  private steerStartX = 0;
+  /** Last pointer angle (deg) and position while turning the wheel. */
+  private steerLastAngle = 0;
+  private steerLastX = 0;
+  private steerCenterX = 0;
+  private steerCenterY = 0;
+  private steerRadius = 1;
+  /** requestAnimationFrame id for the self-centring animation. */
+  private centerRaf: number | null = null;
+  private centerLastTs = 0;
   private disposed = false;
   /** Live speed provider used to gate R<->D (null = always allowed). */
   private speedProvider: (() => number) | null = null;
@@ -315,7 +342,12 @@ export class TouchInputAdapter implements InputAdapter {
 
   constructor(options: TouchInputAdapterOptions = {}) {
     this.steerRangePx = Math.max(24, options.steerRangePx ?? 110);
-    this.deadzone = clampNumber(options.deadzone ?? 0.08, 0, 0.9);
+    // The deadzone is a small center detent on the wheel: without it a finger
+    // resting on the rim would jitter the car around straight.
+    this.centerDetentDeg = Math.max(
+      WHEEL_CENTER_DETENT_DEG,
+      clampNumber(options.deadzone ?? 0.08, 0, 0.5) * 60,
+    );
     if (options.gear) gearStore.set(options.gear);
 
     const doc = typeof document !== 'undefined' ? document : null;
@@ -398,7 +430,9 @@ export class TouchInputAdapter implements InputAdapter {
       horn: new Set<number>(),
     };
     this.holdKeys = { gas: false, brake: false, horn: false };
+    this.stopCentering();
     this.steerValue = 0;
+    this.wheelDeg = 0;
     this.steerPointerId = null;
     this.steerElement = null;
     this.wheelRotor = null;
@@ -442,18 +476,19 @@ export class TouchInputAdapter implements InputAdapter {
       rotor.appendChild(element);
     }
 
-    // Horn pad: centre of the wheel, rotates with the rim (button, so it can
-    // be pressed without starting a steering drag).
+    rotor.appendChild(this.createElement('div', 'park-input-wheel__marker'));
+    wheel.appendChild(rotor);
+
+    // Horn pad: fixed hub in the centre. It does NOT rotate with the rim (real
+    // steering-wheel hubs don't), so the label stays readable at full lock
+    // (±270°) and pressing it never starts a steering drag.
     const horn = document.createElement('button');
     horn.type = 'button';
     horn.className = 'park-input-wheel__horn';
     horn.setAttribute('data-input', 'horn');
     horn.setAttribute('aria-label', t('controls.hornAria'));
     horn.textContent = t('controls.horn');
-    rotor.appendChild(horn);
-
-    rotor.appendChild(this.createElement('div', 'park-input-wheel__marker'));
-    wheel.appendChild(rotor);
+    wheel.appendChild(horn);
 
     const hint = this.createElement('span', 'park-input-wheel__hint');
     hint.textContent = t('controls.dragHint');
@@ -654,9 +689,25 @@ export class TouchInputAdapter implements InputAdapter {
   private onSteerDown = (event: PointerEvent): void => {
     event.preventDefault();
     const target = event.currentTarget as HTMLElement | null;
+    // Grabbing the wheel cancels any running self-centre animation, so the
+    // wheel keeps its current angle instead of snapping to straight.
+    this.stopCentering();
     this.steerPointerId = event.pointerId;
-    this.steerStartX = event.clientX;
-    this.steerValue = 0;
+    this.steerLastX = event.clientX;
+
+    const rect = target?.getBoundingClientRect();
+    if (rect && rect.width > 0) {
+      this.steerCenterX = rect.left + rect.width / 2;
+      this.steerCenterY = rect.top + rect.height / 2;
+      this.steerRadius = Math.max(1, rect.width / 2);
+    }
+    this.steerLastAngle = pointerAngleDeg(
+      event.clientX,
+      event.clientY,
+      this.steerCenterX,
+      this.steerCenterY,
+    );
+
     try {
       target?.setPointerCapture?.(event.pointerId);
     } catch {
@@ -666,11 +717,39 @@ export class TouchInputAdapter implements InputAdapter {
 
   private onSteerMove = (event: PointerEvent): void => {
     if (this.steerPointerId === null || event.pointerId !== this.steerPointerId) return;
-    // Drag right = turn right. Negated because VehicleController uses
-    // +1 = left, -1 = right (`heading += yawRate * dt`).
-    const raw = -(event.clientX - this.steerStartX) / this.steerRangePx;
-    this.steerValue = Math.abs(raw) < this.deadzone ? 0 : clampNumber(raw, -1, 1);
-    this.syncWheel();
+
+    const radius = pointerRadius(
+      event.clientX,
+      event.clientY,
+      this.steerCenterX,
+      this.steerCenterY,
+    );
+
+    if (radius >= this.steerRadius * TOUCH_MIN_ROTARY_RADIUS) {
+      // Rotary drag: turning the finger clockwise turns the wheel clockwise
+      // (positive CSS degrees = right), which is a right turn.
+      const angle = pointerAngleDeg(
+        event.clientX,
+        event.clientY,
+        this.steerCenterX,
+        this.steerCenterY,
+      );
+      this.wheelDeg = rotateWheelBy(this.wheelDeg, normalizeAngleDelta(angle - this.steerLastAngle));
+      this.steerLastAngle = angle;
+    } else {
+      // Very close to the hub the angle is meaningless: fall back to sideways
+      // travel so the wheel never jumps wildly. Drag right = turn right.
+      const degPerPx = WHEEL_HALF_LOCK_DEG / this.steerRangePx;
+      this.wheelDeg = clampWheelDeg(this.wheelDeg + (event.clientX - this.steerLastX) * degPerPx);
+      this.steerLastAngle = pointerAngleDeg(
+        event.clientX,
+        event.clientY,
+        this.steerCenterX,
+        this.steerCenterY,
+      );
+    }
+    this.steerLastX = event.clientX;
+    this.applyWheel();
   };
 
   private onSteerEnd = (event: PointerEvent): void => {
@@ -684,20 +763,57 @@ export class TouchInputAdapter implements InputAdapter {
       }
     }
     this.steerPointerId = null;
-    this.steerValue = 0;
-    this.syncWheel();
+    // Let go: the wheel returns to straight smoothly instead of snapping.
+    this.startCentering();
   };
 
-  /** Rotates the visible wheel (max 135°) to match the current steer value. */
-  private syncWheel(): void {
+  /**
+   * Publishes the wheel angle to the input state + the visible wheel.
+   * `steer` is the single value the rest of the game reads; the CSS rotation is
+   * the same number in degrees, so the wheel and the tyres stay proportional.
+   *
+   * The center detent only affects the OUTPUT (a tiny dead zone around
+   * straight). It must never be written back into `wheelDeg`: doing that would
+   * reset a slow drag every frame and make the wheel feel dead on small moves.
+   */
+  private applyWheel(): void {
     const rotor = this.wheelRotor;
     const wheel = this.steerElement;
-    if (!rotor) return;
 
-    // steer +1 = left = counter-clockwise = negative CSS rotation.
-    const degrees = -this.steerValue * 135;
-    rotor.style.transform = `rotate(${degrees.toFixed(1)}deg)`;
+    this.wheelDeg = clampWheelDeg(this.wheelDeg);
+    const outputDeg = applyCenterDetent(this.wheelDeg, this.centerDetentDeg);
+    this.steerValue = wheelDegToSteer(outputDeg);
+
+    if (rotor) rotor.style.transform = `rotate(${outputDeg.toFixed(1)}deg)`;
     wheel?.setAttribute('aria-valuenow', this.steerValue.toFixed(2));
+  }
+
+  /** Smooth, frame-rate independent return to straight. */
+  private startCentering(): void {
+    if (this.disposed || this.centerRaf !== null) return;
+    if (typeof requestAnimationFrame !== 'function') {
+      this.wheelDeg = 0;
+      this.applyWheel();
+      return;
+    }
+    this.centerLastTs = performance.now();
+    const step = (now: number): void => {
+      this.centerRaf = null;
+      if (this.disposed || this.steerPointerId !== null) return;
+      const dt = Math.max(0, (now - this.centerLastTs) / 1000);
+      this.centerLastTs = now;
+      this.wheelDeg = decayWheelDeg(this.wheelDeg, dt);
+      this.applyWheel();
+      if (this.wheelDeg !== 0) this.centerRaf = requestAnimationFrame(step);
+    };
+    this.centerRaf = requestAnimationFrame(step);
+  }
+
+  private stopCentering(): void {
+    if (this.centerRaf !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(this.centerRaf);
+    }
+    this.centerRaf = null;
   }
 
   /**

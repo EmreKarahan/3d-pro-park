@@ -13,7 +13,7 @@ export interface GameInputState {
   throttle: number;
   /** Brake pedal, 0..1. */
   brake: number;
-  /** Steering, -1 (full left) .. 1 (full right). */
+  /** Steering, +1 (full left) .. -1 (full right). */
   steer: number;
   /** True when the selected gear is reverse (`R`). */
   reverse: boolean;
