@@ -10,6 +10,7 @@
  *   4. Clockwise turns the car the same way as the keyboard "D" (right) key,
  *      counter-clockwise the same way as "A" (left) -- so touch and keyboard
  *      never disagree.
+ *   5. A real finger drag (pointerType=touch via CDP) behaves identically.
  *
  * Usage: npm run dev && node tools/steer.cjs
  */
@@ -232,6 +233,63 @@ async function headingDelta(page, ms, setup, teardown) {
   );
 
   record('no page errors', errors.length === 0, errors.length ? errors.slice(0, 2).join(' | ') : 'clean');
+
+  await page.close();
+
+  // 5. Real touch input (a finger, not a mouse): same rotary behaviour.
+  const touchContext = await browser.newContext({
+    viewport: { width: 874, height: 402 },
+    hasTouch: true,
+    isMobile: true,
+  });
+  const touchPage = await touchContext.newPage();
+  const touchErrors = [];
+  touchPage.on('pageerror', (error) => touchErrors.push(String(error)));
+  await boot(touchPage);
+
+  const touchBox = await touchPage.locator('[data-input="steer"]').boundingBox();
+  const touchCx = touchBox.x + touchBox.width / 2;
+  const touchCy = touchBox.y + touchBox.height / 2;
+  const touchRadius = touchBox.width * 0.36;
+  const touchAt = (deg) => {
+    const rad = (deg * Math.PI) / 180;
+    return {
+      x: touchCx + Math.cos(rad) * touchRadius,
+      y: touchCy + Math.sin(rad) * touchRadius,
+    };
+  };
+  const cdp = await touchContext.newCDPSession(touchPage);
+  const touchStart = touchAt(-100);
+  await cdp.send('Input.dispatchTouchEvent', {
+    type: 'touchStart',
+    touchPoints: [{ x: touchStart.x, y: touchStart.y, id: 1 }],
+  });
+  for (let i = 1; i <= 24; i += 1) {
+    const p = touchAt(-100 + (120 * i) / 24);
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: [{ x: p.x, y: p.y, id: 1 }],
+    });
+  }
+  await sleep(90);
+  const touchHeld = await readWheel(touchPage);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await sleep(900);
+  const touchReleased = await readWheel(touchPage);
+
+  record(
+    'a real finger drag reaches full lock and self-centres',
+    Math.abs(touchHeld.deg - 270) < 2 &&
+      Math.abs(touchHeld.steer + 1) < 0.02 &&
+      Math.abs(touchReleased.deg) < 1,
+    `held=${JSON.stringify(touchHeld)} released=${JSON.stringify(touchReleased)}`,
+  );
+  record(
+    'no page errors with touch input',
+    touchErrors.length === 0,
+    touchErrors.length ? touchErrors.slice(0, 2).join(' | ') : 'clean',
+  );
+  await touchContext.close();
 
   await browser.close();
   const failed = results.filter((r) => !r.ok).length;
