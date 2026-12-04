@@ -123,7 +123,7 @@ export const fr: TranslationTree = {
     title: 'Master Parking',
     wordmarkLead: 'Master ',
     wordmarkAccent: 'Parking',
-    wordmarkTail: ' 3D',
+    wordmarkTail: '',
     message: 'Bienvenue\u202F!',
     subtitle: 'Choisis un niveau, gare la voiture et gagne des étoiles.',
     play: 'Jouer',

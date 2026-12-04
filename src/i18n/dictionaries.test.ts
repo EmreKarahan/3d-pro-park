@@ -97,6 +97,9 @@ describe.each([
 
   it('has no empty value', () => {
     for (const [path] of LEAVES) {
+      // The wordmark is split into lead/accent/tail for styling; a brand name
+      // with no tail (e.g. "Master Parking") legitimately leaves it empty.
+      if (path === 'welcome.wordmarkTail') continue;
       const translated = ownLeaf(dictionary, path);
       const texts = typeof translated === 'string' ? [translated] : Object.values(translated ?? {});
       for (const text of texts) {

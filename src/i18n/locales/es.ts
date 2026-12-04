@@ -119,7 +119,7 @@ export const es: TranslationTree = {
     title: 'Master Parking',
     wordmarkLead: 'Master ',
     wordmarkAccent: 'Parking',
-    wordmarkTail: ' 3D',
+    wordmarkTail: '',
     message: '¡Bienvenido!',
     subtitle: 'Elige un nivel, estaciona el coche y gana estrellas.',
     play: 'Jugar',

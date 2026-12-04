@@ -59,7 +59,7 @@ export const tr: TranslationTree = {
     // Brand wordmark: identical in every language.
     wordmarkLead: 'Master ',
     wordmarkAccent: 'Parking',
-    wordmarkTail: ' 3D',
+    wordmarkTail: '',
     message: 'Hoş geldin!',
     subtitle: 'Bölüm seç, aracı park et, yıldız kazan.',
     play: 'Oyuna Gir',
