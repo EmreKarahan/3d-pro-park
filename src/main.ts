@@ -15,6 +15,7 @@ import { WelcomeScreen } from './ui/WelcomeScreen';
 import { ensureResponsiveStyles } from './ui/responsiveStyles';
 import { vehicleRegistry } from './garage/VehicleRegistry';
 import { NativeBridge } from './platform/NativeBridge';
+import { decideBackAction } from './platform/backNavigation';
 import { audioSystem, type AudioSystem } from './audio/AudioSystem';
 import { crashMessageKeyForTag } from './gameplay/collisionRules';
 import { formatDuration, onLanguageChange, setLanguage, getLanguage, formatNumber, LANGUAGE_INFO, t } from './i18n';
@@ -498,6 +499,52 @@ async function boot(): Promise<void> {
     // Already home: nothing deeper to show.
   });
 
+  // --- Android hardware back + foreground/background ----------------------
+  // On the web these registrations are no-ops, so desktop behaviour is intact.
+  const handleAndroidBack = (): void => {
+    const action = decideBackAction({
+      screen,
+      menuOpen: menu.isOpen,
+      welcomeModalOpen: welcome.hasOpenModal,
+    });
+    switch (action) {
+      case 'close-modal':
+        welcome.closeConfirm();
+        welcome.closeThanks();
+        return;
+      case 'close-menu':
+        // close() resumes driving when the shell is still on the game screen.
+        menu.close();
+        return;
+      case 'open-menu':
+        // Pause in place: keep `screen` as 'game' so closing the menu returns
+        // to driving instead of the home screen.
+        menu.open('levels');
+        return;
+      case 'go-home':
+        goHome();
+        return;
+      case 'confirm-exit':
+        welcome.openConfirm();
+        return;
+    }
+  };
+  void nativeBridge.onBackButton(handleAndroidBack);
+
+  void nativeBridge.onAppStateChange((isActive) => {
+    if (!isActive) {
+      // Background: no physics ticks, no audio while the app is not visible.
+      clearAdvance();
+      engine.stop();
+      void audioSystem.suspend();
+      return;
+    }
+    // Foreground: the AudioContext may have been interrupted; re-arm it and
+    // resume the loop only when the player is actually driving.
+    void audioSystem.resume();
+    if (screen === 'game' && !menu.isOpen && !engine.isDisposed) engine.start();
+  });
+
   // --- orientation gate (portrait phones) ----------------------------------
   // Pausing through this wrapper respects an open menu (which already pauses
   // the loop and resumes it on close).
@@ -656,6 +703,7 @@ async function boot(): Promise<void> {
       welcome.dispose();
       menu.dispose();
       orientationGate.dispose();
+      nativeBridge.dispose();
       offLanguageChange();
       touch?.dispose();
       keyboard.dispose();

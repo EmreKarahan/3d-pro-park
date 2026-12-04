@@ -33,20 +33,17 @@ interface HapticsPlugin {
   vibrate(options: { duration: number }): Promise<void>;
 }
 
-type AppStateEvent = 'resume' | 'pause';
+type AppStateEvent = 'resume' | 'pause' | 'appStateChange' | 'backButton';
 
 interface AppPlugin {
   addListener(
     event: AppStateEvent,
-    listener: () => void,
+    // Capacitor passes a different payload per event (none / {isActive} /
+    // {canGoBack}); the wrapper below gives each caller its typed view.
+    listener: (payload: never) => void,
   ): Promise<{ remove: () => Promise<void> }>;
   /** Android/iOS: closes the app (no-op / unsupported on iOS by policy). */
   exitApp(): Promise<void>;
-  /** Hardware back button (Android). */
-  addListener(
-    event: 'backButton',
-    listener: (event: { canGoBack: boolean }) => void,
-  ): Promise<{ remove: () => Promise<void> }>;
 }
 
 type OrientationLockType =
@@ -237,12 +234,31 @@ export class NativeBridge {
 
   /** Registers a resume handler. Returns an unsubscribe function. */
   async onResume(listener: () => void): Promise<() => void> {
-    return this.addAppListener('resume', listener);
+    return this.addAppListener('resume', () => listener());
   }
 
   /** Registers a pause handler. Returns an unsubscribe function. */
   async onPause(listener: () => void): Promise<() => void> {
-    return this.addAppListener('pause', listener);
+    return this.addAppListener('pause', () => listener());
+  }
+
+  /**
+   * Android hardware back button. The listener is called on every press; the
+   * caller decides whether to navigate, confirm or exit.
+   */
+  async onBackButton(listener: () => void): Promise<() => void> {
+    return this.addAppListener('backButton', () => listener());
+  }
+
+  /**
+   * Foreground/background changes (`appStateChange`). Used to pause the game
+   * loop and audio when the user leaves the app, and resume on return.
+   */
+  async onAppStateChange(listener: (isActive: boolean) => void): Promise<() => void> {
+    return this.addAppListener('appStateChange', (payload) => {
+      const active = (payload as { isActive?: boolean } | null)?.isActive;
+      listener(active !== false);
+    });
   }
 
   /**
@@ -263,19 +279,22 @@ export class NativeBridge {
     }
   }
 
-  private async addAppListener(event: AppStateEvent, listener: () => void): Promise<() => void> {
+  private async addAppListener(
+    event: AppStateEvent,
+    listener: (payload: unknown) => void,
+  ): Promise<() => void> {
     const noop = (): void => {};
     const plugin = await loadPlugin<AppPlugin>(PLUGIN_IDS.app);
     if (!plugin) return noop;
 
     try {
-      const handle = await plugin.addListener(event, () => {
+      const handle = await plugin.addListener(event, ((payload: unknown) => {
         try {
-          listener();
+          listener(payload);
         } catch (error) {
           console.warn(`[native] ${event} listener failed`, error);
         }
-      });
+      }) as (payload: never) => void);
       const remove = (): void => {
         void handle.remove().catch(() => undefined);
       };
