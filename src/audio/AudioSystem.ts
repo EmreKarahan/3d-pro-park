@@ -6,9 +6,15 @@
  * - brake squeal: band-passed noise + a high sine, level follows speed
  * - crash thud: low-passed noise burst + 80 Hz sine
  *
+ * The horn prefers the recorded sample from `public/assets/audio/`; the synth
+ * voice below stays as an instant fallback while the sample loads (or when the
+ * file is missing), so a press never waits on the network.
+ *
  * The context is created lazily and resumed from a user gesture (mobile policy).
  * Master gain follows the player's settings; muting silences everything.
  */
+
+import { getAudioAsset } from '../content/manifest/assets';
 
 export interface AudioSettings {
   muted: boolean;
@@ -24,6 +30,12 @@ const DEFAULT_AUDIO: AudioSettings = { muted: false, masterVolume: 0.8, sfxVolum
 const HORN_MIN_MS = 120;
 /** Horn fade-out time (requirement: ~40 ms). */
 const HORN_RELEASE = 0.04;
+/** Manifest id shared by every car's horn. */
+const HORN_SAMPLE_ID = 'snd_horn';
+/** Gain of the recorded sample (the file is normalised, don't clip). */
+const HORN_SAMPLE_GAIN = 0.9;
+/** Tiny fade-in that removes the sample's first-click pop without adding lag. */
+const HORN_SAMPLE_ATTACK = 0.008;
 
 type AudioContextCtor = typeof AudioContext;
 
@@ -59,6 +71,16 @@ export class AudioSystem {
   private hornStartedAt = 0;
   private hornStopTimer: number | null = null;
 
+  // recorded horn sample (preferred over the synth when available)
+  private hornBuffer: AudioBuffer | null = null;
+  private hornLoadPromise: Promise<AudioBuffer | null> | null = null;
+  private hornLoadFailed = false;
+  private hornSampleSource: AudioBufferSourceNode | null = null;
+  private hornSampleGain: GainNode | null = null;
+  private hornSampleStartedAt = 0;
+  private hornSampleStopTimer: number | null = null;
+  private hornSamplePlayCount = 0;
+
   // brake loop
   private brakeSource: AudioBufferSourceNode | null = null;
   private brakeGain: GainNode | null = null;
@@ -76,6 +98,32 @@ export class AudioSystem {
   /** True when the context is running (audio can be heard). */
   get isRunning(): boolean {
     return this.context?.state === 'running' && !this.suspendedByApp;
+  }
+
+  /**
+   * Read-only playback diagnostics (used by the browser verification tool).
+   * `kind` reports which voice is currently sounding.
+   */
+  get hornDiagnostics(): {
+    sampleLoaded: boolean;
+    sampleLoadFailed: boolean;
+    samplePlaying: boolean;
+    synthPlaying: boolean;
+    samplePlayCount: number;
+    kind: 'sample' | 'synth' | null;
+  } {
+    return {
+      sampleLoaded: this.hornBuffer !== null,
+      sampleLoadFailed: this.hornLoadFailed,
+      samplePlaying: this.hornSampleSource !== null,
+      synthPlaying: this.hornGain !== null && this.hornNodes.length > 0,
+      samplePlayCount: this.hornSamplePlayCount,
+      kind: this.hornSampleSource
+        ? 'sample'
+        : this.hornGain !== null && this.hornNodes.length > 0
+          ? 'synth'
+          : null,
+    };
   }
 
   /** Current settings snapshot (read-only). */
@@ -108,6 +156,9 @@ export class AudioSystem {
     const context = this.ensureContext();
     if (!context) return false;
     this.suspendedByApp = false;
+    // Warm the horn sample in the background while the gesture is processed,
+    // so the first honk usually has the real recording ready.
+    void this.loadHornSample(context);
     if (context.state === 'running') return true;
     try {
       await context.resume();
@@ -133,16 +184,30 @@ export class AudioSystem {
     }
   }
 
-  /** Starts (or keeps) the horn; call on press. */
+  /** Starts (or restarts) the horn; call on press. */
   startHorn(): void {
     const context = this.ensureContext();
     if (!context || this.settings.muted) return;
+
     if (this.hornStopTimer !== null) {
       window.clearTimeout(this.hornStopTimer);
       this.hornStopTimer = null;
     }
+    if (this.hornSampleStopTimer !== null) {
+      window.clearTimeout(this.hornSampleStopTimer);
+      this.hornSampleStopTimer = null;
+    }
+
+    // Never wait on the network to make a sound: use the decoded sample when
+    // it is ready, otherwise start the synth voice immediately and keep loading.
+    if (this.hornBuffer) {
+      this.playHornSample(context, this.hornBuffer);
+      return;
+    }
+    void this.loadHornSample(context);
+
     if (this.hornGain && this.hornNodes.length > 0) {
-      // Already sounding: just restore the envelope.
+      // Synth already sounding: just restore the envelope.
       this.hornGain.gain.cancelScheduledValues(context.currentTime);
       this.hornGain.gain.setTargetAtTime(0.55, context.currentTime, 0.01);
       return;
@@ -152,6 +217,7 @@ export class AudioSystem {
 
   /** Releases the horn (short fade; very quick taps still beep). */
   stopHorn(immediate = false): void {
+    this.stopHornSample(immediate);
     const context = this.context;
     if (!context) return;
     const elapsed = performance.now() - this.hornStartedAt;
@@ -169,9 +235,9 @@ export class AudioSystem {
     }, wait);
   }
 
-  /** True while the horn tone is alive. */
+  /** True while any horn voice (sample or synth) is alive. */
   get isHornSounding(): boolean {
-    return this.hornGain !== null && this.hornNodes.length > 0;
+    return this.hornSampleSource !== null || (this.hornGain !== null && this.hornNodes.length > 0);
   }
 
   /**
@@ -274,11 +340,18 @@ export class AudioSystem {
       window.clearTimeout(this.hornStopTimer);
       this.hornStopTimer = null;
     }
+    if (this.hornSampleStopTimer !== null) {
+      window.clearTimeout(this.hornSampleStopTimer);
+      this.hornSampleStopTimer = null;
+    }
     const context = this.context;
     this.context = null;
     this.master = null;
     this.sfxBus = null;
     this.noiseBuffer = null;
+    this.hornBuffer = null;
+    this.hornLoadPromise = null;
+    this.hornLoadFailed = false;
     if (context && context.state !== 'closed') {
       try {
         await context.close();
@@ -289,6 +362,127 @@ export class AudioSystem {
   }
 
   // --- internals -----------------------------------------------------------
+
+  /**
+   * Fetches + decodes the recorded horn once. A missing/undecodable file is
+   * remembered so the synth fallback keeps working without repeated requests.
+   */
+  preloadHorn(): Promise<boolean> {
+    const context = this.ensureContext();
+    if (!context) return Promise.resolve(false);
+    return this.loadHornSample(context).then((buffer) => buffer !== null);
+  }
+
+  private loadHornSample(context: AudioContext): Promise<AudioBuffer | null> {
+    if (this.hornBuffer) return Promise.resolve(this.hornBuffer);
+    if (this.hornLoadPromise) return this.hornLoadPromise;
+    if (this.hornLoadFailed) return Promise.resolve(null);
+
+    const entry = getAudioAsset(HORN_SAMPLE_ID);
+    if (!entry || entry.placeholder) {
+      this.hornLoadFailed = true;
+      console.warn('[audio] horn sample is not available; keeping the synth horn');
+      return Promise.resolve(null);
+    }
+
+    const load = async (): Promise<AudioBuffer | null> => {
+      try {
+        const url =
+          typeof document !== 'undefined' ? new URL(entry.path, document.baseURI).href : entry.path;
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const bytes = await response.arrayBuffer();
+        const buffer = await context.decodeAudioData(bytes);
+        this.hornBuffer = buffer;
+        return buffer;
+      } catch (error) {
+        this.hornLoadFailed = true;
+        console.warn('[audio] horn sample could not be loaded; keeping the synth horn', error);
+        return null;
+      } finally {
+        this.hornLoadPromise = null;
+      }
+    };
+
+    this.hornLoadPromise = load();
+    return this.hornLoadPromise;
+  }
+
+  /** One-shot/looped sample voice; a re-press restarts from the attack. */
+  private playHornSample(context: AudioContext, buffer: AudioBuffer): void {
+    // Exactly one sample voice: a rapid second press replaces the first instead
+    // of stacking copies (no clipping, no sticky "still sounding" state).
+    this.releaseHornSample(context, 0.01);
+    // The synth may still be ringing from before the sample finished loading.
+    this.releaseHornVoice(context, 0.01);
+
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.loop = getAudioAsset(HORN_SAMPLE_ID)?.loop ?? true;
+
+    const gain = context.createGain();
+    const now = context.currentTime;
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(HORN_SAMPLE_GAIN, now + HORN_SAMPLE_ATTACK);
+    source.connect(gain).connect(this.sfxBus ?? context.destination);
+    source.onended = () => {
+      try {
+        source.disconnect();
+        gain.disconnect();
+      } catch {
+        /* already disconnected */
+      }
+    };
+
+    try {
+      source.start(now);
+    } catch (error) {
+      console.warn('[audio] horn sample could not start', error);
+      return;
+    }
+
+    this.hornSampleSource = source;
+    this.hornSampleGain = gain;
+    this.hornSampleStartedAt = performance.now();
+    this.hornSamplePlayCount += 1;
+  }
+
+  private stopHornSample(immediate: boolean): void {
+    const context = this.context;
+    if (!context || !this.hornSampleSource) return;
+    if (this.hornSampleStopTimer !== null) {
+      window.clearTimeout(this.hornSampleStopTimer);
+      this.hornSampleStopTimer = null;
+    }
+    const elapsed = performance.now() - this.hornSampleStartedAt;
+    const wait = immediate ? 0 : Math.max(0, HORN_MIN_MS - elapsed);
+    if (wait === 0) {
+      this.releaseHornSample(context, immediate ? 0.01 : HORN_RELEASE);
+      return;
+    }
+    // A very quick tap still produces a recognisable honk.
+    this.hornSampleStopTimer = window.setTimeout(() => {
+      this.hornSampleStopTimer = null;
+      const ctx = this.context;
+      if (ctx) this.releaseHornSample(ctx, HORN_RELEASE);
+    }, wait);
+  }
+
+  private releaseHornSample(context: AudioContext, release: number): void {
+    const source = this.hornSampleSource;
+    const gain = this.hornSampleGain;
+    this.hornSampleSource = null;
+    this.hornSampleGain = null;
+    if (!source || !gain) return;
+    const now = context.currentTime;
+    try {
+      gain.gain.cancelScheduledValues(now);
+      gain.gain.setTargetAtTime(0.0001, now, Math.max(0.005, release / 3));
+      source.stop(now + release + 0.05);
+    } catch (error) {
+      console.debug('[audio] horn sample release failed', error);
+    }
+  }
 
   private ensureContext(): AudioContext | null {
     if (this.context) return this.context;

@@ -47,4 +47,17 @@ describe('AudioSystem', () => {
     const audio = new AudioSystem();
     expect(audio.isRunning).toBe(false);
   });
+
+  it('keeps the sample inert without WebAudio and reports diagnostics', async () => {
+    const audio = new AudioSystem();
+    await expect(audio.preloadHorn()).resolves.toBe(false);
+    expect(audio.hornDiagnostics).toMatchObject({
+      sampleLoaded: false,
+      samplePlaying: false,
+      synthPlaying: false,
+      samplePlayCount: 0,
+      kind: null,
+    });
+    await audio.dispose();
+  });
 });
