@@ -291,6 +291,14 @@ export class TouchInputAdapter implements InputAdapter {
   private readonly bindings: Array<{ target: EventTarget; type: string; handler: EventListener }> = [];
 
   private held: Record<HoldAction, boolean> = { gas: false, brake: false, horn: false };
+  /** Pointer ids currently holding each control (multi-touch safe). */
+  private holdPointers: Record<HoldAction, Set<number>> = {
+    gas: new Set<number>(),
+    brake: new Set<number>(),
+    horn: new Set<number>(),
+  };
+  /** Enter/Space activation is tracked separately from pointers. */
+  private holdKeys: Record<HoldAction, boolean> = { gas: false, brake: false, horn: false };
   private steerValue = 0;
   private steerPointerId: number | null = null;
   private steerStartX = 0;
@@ -384,6 +392,12 @@ export class TouchInputAdapter implements InputAdapter {
     for (const node of this.ownedNodes) node.remove();
     this.ownedNodes.length = 0;
     this.held = { gas: false, brake: false, horn: false };
+    this.holdPointers = {
+      gas: new Set<number>(),
+      brake: new Set<number>(),
+      horn: new Set<number>(),
+    };
+    this.holdKeys = { gas: false, brake: false, horn: false };
     this.steerValue = 0;
     this.steerPointerId = null;
     this.steerElement = null;
@@ -553,40 +567,87 @@ export class TouchInputAdapter implements InputAdapter {
   private bindHold(root: HTMLElement, action: HoldAction): void {
     const node = root.querySelector<HTMLElement>(`[data-input="${action}"]`);
     if (!node) return;
+    const pointers = this.holdPointers[action];
+    let suppressAssistiveClickUntil = 0;
 
-    const press = (event: Event): void => {
+    const press = (event: Event, pointerId: number | null): void => {
       // Buttons that live inside the wheel (horn) must not start a steer drag.
       event.stopPropagation();
       event.preventDefault();
-      this.held[action] = true;
-      if (action === 'horn') this.hornHandler?.(true);
-      const pointer = event as PointerEvent;
-      if (typeof pointer.pointerId === 'number') {
+      if (pointerId !== null) {
+        pointers.add(pointerId);
         try {
-          node.setPointerCapture(pointer.pointerId);
+          node.setPointerCapture(pointerId);
         } catch {
           /* capture is best-effort */
         }
+      } else {
+        this.holdKeys[action] = true;
       }
-    };
-    const release = (): void => {
-      if (this.held[action] && action === 'horn') this.hornHandler?.(false);
-      this.held[action] = false;
+      if (this.held[action]) return;
+      this.held[action] = true;
+      if (action === 'horn') this.hornHandler?.(true);
     };
 
-    this.bind(node, 'pointerdown', press);
-    this.bind(node, 'pointerup', release);
-    this.bind(node, 'pointercancel', release);
-    this.bind(node, 'pointerleave', release);
-    this.bind(node, 'lostpointercapture', release);
+    const release = (pointerId: number | null): void => {
+      if (pointerId !== null) {
+        pointers.delete(pointerId);
+        try {
+          if (node.hasPointerCapture?.(pointerId)) node.releasePointerCapture(pointerId);
+        } catch {
+          /* already released */
+        }
+      } else {
+        this.holdKeys[action] = false;
+      }
+      if (pointers.size > 0 || this.holdKeys[action]) return;
+      if (!this.held[action]) return;
+      this.held[action] = false;
+      if (action === 'horn') this.hornHandler?.(false);
+    };
+
+    this.bind(node, 'pointerdown', (event) => {
+      press(event, (event as PointerEvent).pointerId);
+    });
+    this.bind(node, 'pointerup', (event) => {
+      release((event as PointerEvent).pointerId);
+    });
+    this.bind(node, 'pointercancel', (event) => {
+      release((event as PointerEvent).pointerId);
+    });
+    // With pointer capture a slide-off still belongs to this control; without
+    // capture (old WebViews) leave must release so a control can never stick.
+    this.bind(node, 'pointerleave', (event) => {
+      const pointerId = (event as PointerEvent).pointerId;
+      if (node.hasPointerCapture?.(pointerId)) return;
+      release(pointerId);
+    });
+    this.bind(node, 'lostpointercapture', (event) => {
+      release((event as PointerEvent).pointerId);
+    });
     // Keyboard/assistive activation still toggles press for one frame.
     this.bind(node, 'keydown', (event) => {
       const key = (event as KeyboardEvent).key;
-      if (key === 'Enter' || key === ' ') press(event);
+      if (key !== 'Enter' && key !== ' ') return;
+      suppressAssistiveClickUntil = performance.now() + 500;
+      press(event, null);
     });
     this.bind(node, 'keyup', (event) => {
       const key = (event as KeyboardEvent).key;
-      if (key === 'Enter' || key === ' ') release();
+      if (key !== 'Enter' && key !== ' ') return;
+      release(null);
+      // The browser's synthetic click follows keyup; it must not re-trigger.
+      suppressAssistiveClickUntil = performance.now() + 500;
+    });
+    // Screen readers / programmatic activation may emit only a click
+    // (`detail === 0`). A real pointer click is already handled on pointerdown,
+    // so ignore those to avoid a double honk.
+    this.bind(node, 'click', (event) => {
+      const click = event as MouseEvent;
+      if (click.detail !== 0) return;
+      if (performance.now() < suppressAssistiveClickUntil) return;
+      press(event, null);
+      release(null);
     });
   }
 
