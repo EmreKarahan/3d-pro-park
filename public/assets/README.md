@@ -10,7 +10,7 @@ web bundle (`dist/`).
 | `models/cars/`               | Player / traffic vehicle GLB files (<= 1.5 MB each) |
 | `models/props/`              | Environment props (cones, barriers, signs)   |
 | `textures/ground/`           | Ground / asphalt textures (<= 2048 px)       |
-| `audio/`                     | Mono OGG sound effects (<= 150 KB each)      |
+| `audio/`                     | Mono sound effects, MP3/OGG (<= 150 KB each) |
 | `ui/`                        | UI sprites, icons, atlas pages               |
 
 ## Rules
