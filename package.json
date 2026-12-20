@@ -2,6 +2,7 @@
   "name": "3d-pro-park",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "3D Pro Park - offline, mobile-first 3D parking game (Three.js + Capacitor)",
   "scripts": {

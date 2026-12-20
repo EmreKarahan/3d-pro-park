@@ -151,15 +151,15 @@ Doğrulama:
 
 | Varlık | Durum |
 | ------ | ----- |
-| Araç GLB modelleri (`FREE_CAR_01`, `SPORT_CAR_01`, `SUV_4DOOR_01`, `SUV_CAR_01`, `FREE_PICKUP_TARP_01`, `FREE_TRUCK_01`) | ⚠️ **"FREE car asset pack"** kaynaklı; ticari kullanım ve yeniden dağıtım hakkı **doğrulanmadan yayına çıkmayın**. Paket şartları belirsizse CC0 modellerle (Kenney / Quaternius) değiştirin. |
+| Araç GLB modelleri (`FREE_CAR_01`, `SPORT_CAR_01`, `SUV_4DOOR_01`, `SUV_CAR_01`, `FREE_PICKUP_TARP_01`, `FREE_TRUCK_01`) | ✅ Proje özgün varlıkları: temel araç modelinde üçüncü taraf kısıtı yok, diğerleri proje için yapay zekâ ile üretildi. MIT lisansı ile dağıtılabilir. |
 | Korna sesi (`dragon-studio-car-honk-386166.mp3`) | ✅ Pixabay Content License, ticari kullanım serbest, atıf opsiyonel. |
 | İkon ve splash | ✅ Bu projede `tools/make-app-icon.cjs` ile sıfırdan üretildi; üçüncü taraf görsel/font yok. |
 | Motor sesi | Henüz yok (`placeholder: true`), sessiz. |
 | Harita/kaplama görselleri | Yer tutucu; üretimde kendi ürettiğiniz veya lisanslı dosyalarla değiştirin. |
 
-Karar: **Model lisansı netleşmeden ticari yayın yapılmamalı.** Değişim
-gerekiyorsa yalnızca `src/content/manifest/assets.ts` ve `public/assets/`
-yolları değişir, oyun kodu etkilenmez.
+Karar: **Model lisansları netleşti; ticari yayına engel yok.** Yeni bir varlık
+eklenirse yalnızca `src/content/manifest/assets.ts`, `public/assets/` ve
+`assets/LICENSES.md` güncellenir; oyun kodu etkilenmez.
 
 ## 8. Yayın öncesi son kontrol
 

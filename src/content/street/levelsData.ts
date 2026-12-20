@@ -634,7 +634,9 @@ const LEVELS = [
             pcar(300, 310, 0, '#f59e0b'), pcar(520, 360, 0, '#10b981'), pcar(850, 330, 0, '#a855f7')
         ],
         cones: [cone(600, 262), cone(680, 262)],
-        movers: [mover(600, 440, 1.0, 0, 200, 1000, 440, 440, '#14b8a6')]
+        // Mover lane kept clear of the player spawn (150, 470): 50-unit
+        // centre distance > 19 + 15.5 half-widths, so idling never crashes.
+        movers: [mover(600, 420, 1.0, 0, 200, 1000, 420, 420, '#14b8a6')]
     },
     { // 50  Efsane Final
         nameKey: "level.50.name", parTime: 50,

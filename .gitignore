@@ -10,6 +10,44 @@ dist-ssr/
 .env
 .env.*
 !.env.example
+.npmrc
+.netrc
+.pypirc
+
+# Signing / release credentials (never commit)
+*.jks
+*.keystore
+keystore.properties
+local.properties
+google-services.json
+GoogleService-Info.plist
+*.pem
+*.key
+*.p12
+*.pfx
+*.mobileprovision
+
+# Built app bundles
+*.apk
+*.aab
+*.ipa
+
+# Local backups / databases / archives
+*.bak
+*.backup
+*.old
+*.orig
+*.tmp
+*.sqlite
+*.sqlite3
+*.db
+*.sql
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.7z
+*.rar
 
 # Editor / OS
 .vscode/*
